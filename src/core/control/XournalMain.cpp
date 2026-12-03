@@ -453,6 +453,8 @@ void on_startup(GApplication* application, XMPtr app_data) {
     }
 
     gtk_application_set_menubar(GTK_APPLICATION(application), app_data->win->getMenuModel());
+    // All default shortcuts are now registered: apply the user's remappings
+    app_data->control->initShortcuts();
     // Do we want stuff in gtk_application_set_app_menu?
 
     app_data->win->show(nullptr);

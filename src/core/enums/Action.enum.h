@@ -71,6 +71,7 @@ enum class Action : size_t {
     SET_COLUMNS_OR_ROWS,
     MANAGE_TOOLBAR,
     CUSTOMIZE_TOOLBAR,
+    SHORTCUTS_DIALOG,
     SHOW_MENUBAR,
     ZOOM_IN,
     ZOOM_OUT,

@@ -71,6 +71,7 @@ class XojFont;
 class XojPdfRectangle;
 class ActionDatabase;
 class NavigationHistory;
+class ShortcutManager;
 
 class Control:
         public ToolListener,
@@ -193,6 +194,11 @@ public:
 
     void manageToolbars();
     void customizeToolbars();
+
+    /// Load the user's keyboard shortcuts. Call once all default shortcuts are registered.
+    void initShortcuts();
+    void showShortcutsDialog();
+    ShortcutManager* getShortcutManager() const;
     void setFullscreen(bool enabled);
     void setShowSidebar(bool enabled);
     void setShowToolbar(bool enabled);
@@ -559,6 +565,8 @@ private:
     PluginController* pluginController;
 
     std::unique_ptr<ActionDatabase> actionDB;
+
+    std::unique_ptr<ShortcutManager> shortcutManager;
     template <Action a>
     friend struct ActionProperties;
 

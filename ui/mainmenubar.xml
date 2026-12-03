@@ -162,6 +162,10 @@
      <attribute name="action">app.preferences</attribute>
      <attribute name="hidden-when">macos-menubar</attribute>
     </item>
+    <item>
+     <attribute name="label" translatable="yes">_Keyboard Shortcuts…</attribute>
+     <attribute name="action">win.shortcuts-dialog</attribute>
+    </item>
     <submenu id="menuViewToolbar">
      <attribute name="label" translatable="yes">T_oolbars</attribute>
      <section>

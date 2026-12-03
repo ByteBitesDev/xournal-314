@@ -40,6 +40,7 @@ constexpr const char* ACTION_NAMES[] = {  // Action to string conversion map
         "set-columns-or-rows",
         "manage-toolbar",
         "customize-toolbar",
+        "shortcuts-dialog",
         "show-menubar",
         "zoom-in",
         "zoom-out",

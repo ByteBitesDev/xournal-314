@@ -387,6 +387,10 @@ struct ActionProperties<Action::CUSTOMIZE_TOOLBAR> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->customizeToolbars(); }
 };
 template <>
+struct ActionProperties<Action::SHORTCUTS_DIALOG> {
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->showShortcutsDialog(); }
+};
+template <>
 struct ActionProperties<Action::SHOW_MENUBAR> {
     using state_type = bool;
     static state_type initialState(Control* ctrl) { return ctrl->getSettings()->isMenubarVisible(); }
