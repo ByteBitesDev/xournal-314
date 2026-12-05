@@ -1,6 +1,7 @@
 #include "TextEditionView.h"
 
 #include "control/tools/TextEditor.h"
+#include "model/MarkdownText.h"
 #include "model/Text.h"
 #include "util/Color.h"
 #include "util/Matrix.h"
@@ -127,6 +128,8 @@ void TextEditionView::drawWithoutDrawingAids(cairo_t* cr) const {
 
     pango_context_set_matrix(pango_layout_get_context(layout), nullptr);
 
+    // Live Markdown preview: the layout holds the raw text, with the syntax kept
+    xoj::markdown::drawDecorations(cr, layout, this->textEditor->getMarkdown());
     pango_cairo_show_layout(cr, layout);
 }
 

@@ -72,6 +72,7 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
 
     gtk_box_append(GTK_BOX(builder.get("latexTabBox")), this->latexPanel.getPanel());
     gtk_box_append(GTK_BOX(builder.get("paletteTabBox")), this->paletteTab.getPanel());
+    gtk_box_append(GTK_BOX(builder.get("markdownTabBox")), this->markdownPanel.getPanel());
 
     g_signal_connect(GTK_RANGE(builder.get("zoomCallibSlider")), "value-changed",
                      G_CALLBACK(+[](GtkRange* range, gpointer self) {
@@ -744,6 +745,7 @@ void SettingsDialog::load() {
 #endif
 
     this->latexPanel.load(settings->latexSettings);
+    this->markdownPanel.load(settings->markdownSettings);
     paletteTab.renderPaletteTab(this->control->getPalette().getFilePath());
 }
 
@@ -1109,6 +1111,7 @@ void SettingsDialog::save() {
     this->deviceTestingArea->saveSettings();
 
     this->latexPanel.save(settings->latexSettings);
+    this->markdownPanel.save(settings->markdownSettings);
 
     settings->transactionEnd();
 

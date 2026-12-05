@@ -21,6 +21,9 @@
 #include "View.h"  // for ElementView
 
 class Text;
+namespace xoj::markdown {
+struct Rendered;
+}
 
 class xoj::view::TextView: public xoj::view::ElementView {
 public:
@@ -35,7 +38,8 @@ public:
     /**
      * Initialize a Pango layout
      */
-    static xoj::util::GObjectSPtr<PangoLayout> initPango(cairo_t* cr, const Text* t);
+    static xoj::util::GObjectSPtr<PangoLayout> initPango(cairo_t* cr, const Text* t,
+                                                         xoj::markdown::Rendered* rendered = nullptr);
 
 private:
     const Text* text;

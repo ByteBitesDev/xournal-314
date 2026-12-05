@@ -205,6 +205,17 @@ void XournalppCursor::setIsLinkHighlighted(bool highlighted) {
     updateCursor();
 }
 
+void XournalppCursor::setHoveredMarkdownLink(std::optional<std::string> url) {
+    if (this->hoveredMarkdownLink == url) {
+        return;
+    }
+    bool changedState = this->hoveredMarkdownLink.has_value() != url.has_value();
+    this->hoveredMarkdownLink = std::move(url);
+    if (changedState) {
+        updateCursor();
+    }
+}
+
 void XournalppCursor::setInvisible(bool invisible) {
     if (this->invisible == invisible) {
         return;
@@ -283,6 +294,8 @@ void XournalppCursor::updateCursor() {
             }
         } else if (!this->insidePage) {
             setCursor(CRSR_DEFAULT);
+        } else if (this->hoveredMarkdownLink) {
+            setCursor(CRSR_HAND2);  // Ctrl+click opens the link
         } else if (type == TOOL_PEN || type == TOOL_HIGHLIGHTER || type == TOOL_LASER_POINTER_PEN ||
                    type == TOOL_LASER_POINTER_HIGHLIGHTER) {
             if (this->inputDevice == INPUT_DEVICE_MOUSE && !this->mouseDown) {

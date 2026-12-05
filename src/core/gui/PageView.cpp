@@ -7,6 +7,7 @@
 #include <iomanip>    // for operator<<, quoted
 #include <memory>     // for unique_ptr, make_...
 #include <optional>   // for optional
+#include <shared_mutex>  // for shared_lock
 #include <sstream>    // for operator<<, basic...
 #include <tuple>      // for tuple, tie
 #include <utility>    // for move
@@ -75,6 +76,7 @@
 #include "util/Range.h"                             // for Range
 #include "util/Rectangle.h"                         // for Rectangle
 #include "util/Util.h"                              // for npos
+#include "gui/dialog/CodeLanguagePicker.h"
 #include "util/XojMsgBox.h"                         // for XojMsgBox
 #include "util/gtk4_helper.h"                       // for gtk_box_append
 #include "util/i18n.h"                              // for _F, FC, FS, _
@@ -191,6 +193,126 @@ void XojPageView::startText(double x, double y) {
     }
 }
 
+auto XojPageView::findMarkdownHit(double x, double y) const -> std::optional<MarkdownHit> {
+    std::shared_lock lock(*xournal->getControl()->getDocument());
+    for (Layer* layer: this->page->getLayers()) {
+        if (!layer->isVisible()) {
+            continue;
+        }
+        for (auto& e: layer->getElements()) {
+            if (e->getType() != ELEMENT_TEXT || !e->hasBoundingBoxContaining(x, y)) {
+                continue;
+            }
+            auto* text = static_cast<Text*>(e.get());
+            if (text->isInEditing()) {
+                continue;  // The editor shows the Markdown source
+            }
+            if (auto area = text->getHitAt(x, y); area) {
+                return MarkdownHit{text, layer, *area};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+void XojPageView::onMarkdownClick(const MarkdownHit& hit) {
+    using Kind = xoj::markdown::HitArea::Kind;
+    Control* control = xournal->getControl();
+    switch (hit.area.kind) {
+        case Kind::LINK:
+            XojMsgBox::openURL(control->getGtkWindow(), hit.area.url.c_str());
+            break;
+        case Kind::TASK: {
+            std::string t = hit.text->getText();
+            if (size_t i = hit.area.offset + 1; i < t.size()) {
+                t[i] = t[i] == ' ' ? 'x' : ' ';
+                replaceTextContent(hit.text, hit.layer, std::move(t));
+            }
+            break;
+        }
+        case Kind::CODE_LANGUAGE: {
+            const auto& a = hit.area;
+            auto rect = toWidgetCoordinates(hit.text->getTransformation() *
+                                            xoj::util::Rectangle<double>(a.x, a.y, a.width, a.height));
+            GdkRectangle r{static_cast<int>(rect.x), static_cast<int>(rect.y), std::max(1, static_cast<int>(rect.width)),
+                           std::max(1, static_cast<int>(rect.height))};
+            CodeLanguagePicker::show(
+                    xournal->getWidget(), r, a.url,
+                    [this, page = this->page, text = hit.text, layer = hit.layer, start = a.offset,
+                     end = a.end](const std::string& lang) {
+                        // The text may have been modified or deleted while the picker was open
+                        const auto& layers = page->getLayers();
+                        if (std::find(layers.begin(), layers.end(), layer) == layers.end() ||
+                            layer->indexOf(text) == Element::InvalidIndex) {
+                            return;
+                        }
+                        std::string t = text->getText();
+                        if (end > t.size() || start > end) {
+                            return;
+                        }
+                        std::string line = t.substr(start, end - start);
+                        size_t fence = line.find_first_of("`~");
+                        if (fence == std::string::npos) {
+                            return;
+                        }
+                        size_t fenceEnd = fence;
+                        while (fenceEnd < line.size() && line[fenceEnd] == line[fence]) {
+                            fenceEnd++;
+                        }
+                        t.replace(start, end - start, line.substr(0, fenceEnd) + lang);
+                        replaceTextContent(text, layer, std::move(t));
+                    });
+            break;
+        }
+    }
+}
+
+void XojPageView::replaceTextContent(Text* text, Layer* layer, std::string newText) {
+    Control* control = xournal->getControl();
+    Document* doc = control->getDocument();
+    auto clone = text->cloneText();
+    clone->setText(std::move(newText));
+    Text* ptr = clone.get();
+    auto oldBox = text->getBoundingBox();
+
+    doc->lock();
+    auto [orig, pos] = layer->removeElement(text);
+    layer->insertElement(std::move(clone), pos);
+    doc->unlock();
+
+    this->page->fireRectChanged(oldBox);
+    this->page->fireElementChanged(ptr);
+    if (orig) {
+        control->getUndoRedoHandler()->addUndoAction(
+                std::make_unique<TextBoxUndoAction>(this->page, layer, ptr, std::move(orig)));
+    }
+}
+
+void XojPageView::updateMarkdownLinkHover(double x, double y, bool controlDown) {
+    auto* cursor = xournal->getCursor();
+    std::optional<std::string> tip;
+    if (controlDown) {
+        if (auto hit = findMarkdownHit(x, y); hit) {
+            switch (hit->area.kind) {
+                case xoj::markdown::HitArea::Kind::LINK:
+                    tip = FS(_F("Ctrl+click to open {1}") % hit->area.url);
+                    break;
+                case xoj::markdown::HitArea::Kind::TASK:
+                    tip = _("Ctrl+click to check or uncheck the task");
+                    break;
+                case xoj::markdown::HitArea::Kind::CODE_LANGUAGE:
+                    tip = _("Ctrl+click to change the language of the code block");
+                    break;
+            }
+        }
+    }
+    if (tip == cursor->getHoveredMarkdownLink()) {
+        return;
+    }
+    gtk_widget_set_tooltip_text(xournal->getWidget(), tip ? tip->c_str() : nullptr);
+    cursor->setHoveredMarkdownLink(std::move(tip));
+}
+
 void XojPageView::startLink() {
     this->xournal->endLinkAllPages(this);
     if (this->linkHandler == nullptr) {
@@ -250,6 +372,14 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
     double zoom = xournal->getZoom();
     x /= zoom;
     y /= zoom;
+
+    if (pos.isControlDown()) {
+        // Ctrl+click on a Markdown link, checkbox or code language of a Text element
+        if (auto hit = findMarkdownHit(x, y); hit) {
+            onMarkdownClick(*hit);
+            return true;
+        }
+    }
 
     XournalppCursor* cursor = xournal->getCursor();
     cursor->setMouseDown(true);
@@ -564,6 +694,8 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
 
     ToolHandler* h = xournal->getControl()->getToolHandler();
     auto* pdfToolbox = this->xournal->getControl()->getWindow()->getPdfToolbox();
+
+    updateMarkdownLinkHover(x, y, pos.isControlDown());
 
     if (this->inputHandler && this->inputHandler->onMotionNotifyEvent(pos, zoom)) {
         // input handler used this event

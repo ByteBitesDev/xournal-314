@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <string>  // for string
+#include <optional>  // for optional
+#include <string>    // for string
 #include <vector>
 
 #include <pango/pango.h>
@@ -21,6 +22,7 @@
 
 #include "AudioContent.h"
 #include "Font.h"  // for XojFont
+#include "MarkdownRender.h"
 #include "RectangularElement.h"
 #include "TextAlignment.h"
 
@@ -46,9 +48,24 @@ public:
     void setText(std::string text);
 
     void setInEditing(bool inEditing);
+    /// The layout must be recomputed (e.g. the Markdown rendering settings changed)
+    inline void invalidateLayout() { sizeCalculated = false; }
     bool isInEditing() const;
 
     xoj::util::GObjectSPtr<PangoLayout> createPangoLayout() const;
+    /**
+     * Layout of the text as displayed when not being edited: the Markdown is rendered (Live Preview without revealed
+     * lines). The layout's text is the raw text.
+     * @param rendered If not null, receives the Markdown rendering information (for drawDecorations, hitAreas...)
+     */
+    xoj::util::GObjectSPtr<PangoLayout> createRenderedLayout(xoj::markdown::Rendered* rendered = nullptr) const;
+
+    /// Clickable Markdown areas (links, checkboxes, code languages), in Text coordinates
+    const std::vector<xoj::markdown::HitArea>& getHitAreas() const;
+    /// Clickable Markdown area at the given point (in page coordinates), if any
+    std::optional<xoj::markdown::HitArea> getHitAt(double x, double y) const;
+    /// URL of the Markdown link at the given point (in page coordinates), if any
+    std::optional<std::string> getLinkAt(double x, double y) const;
     void updatePangoFont(PangoLayout* layout) const;
 
     /// Set the text's wrapping width. Use Text::NO_WRAP to disable wrapping
@@ -96,6 +113,8 @@ private:
      * Could be larger or smaller than the theoretical size this->naturalSize, and there could be an offset
      */
     mutable xoj::util::Rectangle<double> effectiveBounds;
+
+    mutable std::vector<xoj::markdown::HitArea> hitAreas;  ///< Computed in calcSize()
 
     double wrapWidth = NO_WRAP;  ///< NO_WRAP for no wrap
     TextAlignment align = TextAlignment::LEFT;

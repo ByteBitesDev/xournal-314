@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <optional>  // for optional
+#include <string>    // for string
+
 #include <gdk/gdk.h>  // for GdkCursor
 #include <glib.h>     // for guint, gulong
 
@@ -33,6 +36,9 @@ public:
     void setInvisible(bool invisible);
     void setInsidePage(bool insidePage);
     void setIsLinkHighlighted(bool higlighted);
+    /// Markdown link of a Text element under the pointer (with Ctrl held), shown with a hand cursor
+    void setHoveredMarkdownLink(std::optional<std::string> url);
+    inline const std::optional<std::string>& getHoveredMarkdownLink() const { return hoveredMarkdownLink; }
     void activateDrawDirCursor(bool enable, bool shift = false, bool ctrl = false);
     void setInputDeviceClass(InputDeviceClass inputDevice);
     void setRotationAngle(double angle);
@@ -61,6 +67,7 @@ private:
     bool mouseDown = false;
     bool invisible = false;
     bool linkHighlighted = false;
+    std::optional<std::string> hoveredMarkdownLink;
 
     // One shot drawDir custom cursor -drawn instead of pen/stylus then cleared.
     bool drawDirActive = false;

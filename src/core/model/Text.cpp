@@ -1,5 +1,6 @@
 #include "Text.h"
 
+#include <algorithm>  // for max, min
 #include <memory>
 #include <utility>  // for move
 
@@ -9,6 +10,7 @@
 #include "model/AudioContent.h"  // for AudioContent
 #include "model/Element.h"        // for ELEMENT_TEXT, Eleme...
 #include "model/Font.h"           // for XojFont
+#include "model/MarkdownRender.h"  // for render, hitAreas
 #include "pdf/base/XojPdfPage.h"  // for XojPdfRectangle
 #include "util/Rectangle.h"       // for Rectangle
 #include "util/Stacktrace.h"      // for Stacktrace
@@ -97,16 +99,36 @@ Text::Boxes Text::computeBoxesForLayout(PangoLayout* layout, double wrapWidth) {
     return res;
 }
 
-void Text::calcSize() const {
+auto Text::createRenderedLayout(xoj::markdown::Rendered* renderedOut) const -> xoj::util::GObjectSPtr<PangoLayout> {
     auto layout = createPangoLayout();
     pango_layout_set_text(layout.get(), this->text.c_str(), static_cast<int>(this->text.length()));
+    auto rendered = xoj::markdown::render(layout.get(), this->getColor(), nullptr);
+    if (rendered.attrs) {
+        pango_layout_set_attributes(layout.get(), rendered.attrs.get());
+    }
+    if (renderedOut) {
+        *renderedOut = std::move(rendered);
+    }
+    return layout;
+}
+
+void Text::calcSize() const {
+    xoj::markdown::Rendered rendered;
+    auto layout = createRenderedLayout(&rendered);
+    this->hitAreas = xoj::markdown::hitAreas(layout.get(), rendered);
 
     auto boxes = computeBoxesForLayout(layout.get(), this->wrapWidth);
     this->naturalSize = boxes.theoreticalSize;
     this->effectiveBounds = boxes.effectiveBounds;
 
+    // Markdown decorations (code block backgrounds...) overhang the text: include them, or repaints would clip them
+    auto drawnBounds = this->effectiveBounds;
+    if (auto deco = xoj::markdown::decorationBounds(layout.get(), rendered)) {
+        drawnBounds.unite(*deco);
+    }
+
     const auto& matrix = this->getTransformation();
-    this->boundingBox = matrix * this->effectiveBounds;
+    this->boundingBox = matrix * drawnBounds;
     this->snappedBounds = matrix * xoj::util::Rectangle<double>{{0, 0}, this->naturalSize};
 
     this->sizeCalculated = true;
@@ -131,6 +153,7 @@ auto Text::createPangoLayout() const -> xoj::util::GObjectSPtr<PangoLayout> {
 #endif
 
     updatePangoFont(layout.get());
+    xoj::markdown::installShapeRenderer(c.get());  // Bullets, checkboxes... of the Markdown rendering
 
     return layout;
 }
@@ -144,6 +167,32 @@ void Text::updatePangoFont(PangoLayout* layout) const {
 }
 
 auto Text::isInEditing() const -> bool { return this->inEditing; }
+
+auto Text::getHitAreas() const -> const std::vector<xoj::markdown::HitArea>& {
+    this->getBoundingBox();  // Makes sure the size (and the hit areas) are computed
+    return this->hitAreas;
+}
+
+auto Text::getHitAt(double x, double y) const -> std::optional<xoj::markdown::HitArea> {
+    const auto& areas = getHitAreas();
+    if (areas.empty()) {
+        return std::nullopt;
+    }
+    auto p = this->getTransformation().inverse() * xoj::util::Point<double>(x, y);
+    for (const auto& a: areas) {
+        if (p.x >= a.x && p.x <= a.x + a.width && p.y >= a.y && p.y <= a.y + a.height) {
+            return a;
+        }
+    }
+    return std::nullopt;
+}
+
+auto Text::getLinkAt(double x, double y) const -> std::optional<std::string> {
+    if (auto hit = getHitAt(x, y); hit && hit->kind == xoj::markdown::HitArea::Kind::LINK) {
+        return hit->url;
+    }
+    return std::nullopt;
+}
 
 void Text::serialize(ObjectOutputStream& out) const {
     out.writeObject("Text");
@@ -186,9 +235,8 @@ auto Text::findText(const std::string& search) const -> std::vector<XojPdfRectan
         return {};
     }
 
-    auto layout = this->createPangoLayout();
-    pango_layout_set_text(layout.get(), this->text.c_str(), static_cast<int>(this->text.length()));
-
+    // The rendered layout holds the raw text (the Markdown syntax is only hidden)
+    auto layout = this->createRenderedLayout();
 
     std::string text = StringUtils::toLowerCase(this->text);
     std::string pattern = StringUtils::toLowerCase(search);

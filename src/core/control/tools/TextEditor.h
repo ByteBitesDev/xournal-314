@@ -11,8 +11,11 @@
 
 #pragma once
 
-#include <optional>  // for optional
-#include <string>    // for string
+#include <optional>     // for optional
+#include <string>       // for string
+#include <string_view>  // for string_view
+#include <functional>   // for function
+#include <utility>      // for pair
 
 #include <gdk/gdk.h>      // for GdkEventKey
 #include <glib.h>         // for gint, gboolean, gchar
@@ -112,9 +115,25 @@ public:
 
     void onViewCreation() const;  ///< Call upon creation of a view
 
+    /// Markdown rendering information of the current layout (for drawing the decorations)
+    inline const xoj::markdown::Rendered& getMarkdown() const { return markdown; }
+
 private:
     void toggleOverwrite();
     void toggleBoldFace();
+    /// Runs the Markdown action bound to the key in the Markdown settings, if any
+    bool processMarkdownShortcut(const KeyEvent& event);
+    void runMarkdownAction(const std::string& id);
+    void markdownLink();       ///< Turns the selection into [selection](https://)
+    void markdownCodeBlock();  ///< Wraps the selection in a fenced code block of the default language
+    /// Applies `fn` to the lines of the cursor / selection (the indentation is kept and not passed to fn)
+    void editLines(const std::function<std::string(std::string_view)>& fn);
+    void chooseCodeLanguage();  ///< Language picker for the code block of the cursor
+    /**
+     * Inserts prefix before and suffix after the selection (or at the cursor) and selects the wrapped text.
+     * @return The character offsets of the wrapped text after the insertion
+     */
+    std::pair<int, int> wrapSelection(std::string_view prefix, std::string_view suffix);
     void increaseFontSize();
     void decreaseFontSize();
     void moveCursor(GtkMovementStep step, int count, bool extendSelection);
@@ -234,6 +253,13 @@ private:
         bool changed = false;
     };
     std::optional<ScaleDrag> scaleDrag;
+
+    /// Lines of the buffer on which the Markdown markup is shown (Live Preview): the lines of the cursor and selection
+    std::vector<bool> computeRevealedLines() const;
+    mutable xoj::markdown::Rendered markdown;
+    mutable std::vector<bool> lastRevealed;  ///< The revealed lines of the current layout
+    /// Set to false on destruction (for callbacks of popups that may outlive the editor)
+    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     /// True while a NEW_TEXT scale drag shows a ghost letter in the (empty) text box
     bool showsSizePreview() const;
     /// Re-sets the layout's text (e.g. to add/remove the size preview glyph)

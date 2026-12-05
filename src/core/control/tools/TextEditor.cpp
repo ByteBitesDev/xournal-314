@@ -15,9 +15,11 @@
 #include "control/actions/ActionDatabase.h"
 #include "control/settings/Settings.h"
 #include "gui/FlyingClickableIcon.h"
+#include "gui/dialog/CodeLanguagePicker.h"
 #include "gui/XournalppCursor.h"  // for XournalppCursor
 #include "model/Document.h"       // for Document
 #include "model/Font.h"           // for XojFont
+#include "model/MarkdownRender.h"  // for render
 #include "model/Text.h"           // for Text
 #include "model/TextAlignment.h"  // for TextAlignment
 #include "model/XojPage.h"        // for XojPage
@@ -304,6 +306,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
 }
 
 TextEditor::~TextEditor() {
+    *this->alive = false;
     gtk_im_context_focus_out(this->imContext.get());
 
     this->xournalWidget = nullptr;
@@ -473,7 +476,228 @@ auto TextEditor::onKeyPressEvent(const KeyEvent& event) -> bool {
         return true;
     }
 
+    if (processMarkdownShortcut(event)) {
+        return true;
+    }
     return keyBindings.processEvent(this, event);
+}
+
+auto TextEditor::processMarkdownShortcut(const KeyEvent& event) -> bool {
+    auto style = xoj::markdown::getStyle();
+    if (!style->enabled || !event.sourceEvent) {
+        return false;
+    }
+    // Use the full modifier state: KeyEvent::state has the consumed modifiers (e.g. Shift for letters) removed
+    GdkModifierType state{};
+    gdk_event_get_state(event.sourceEvent, &state);
+    state = static_cast<GdkModifierType>(state & gtk_accelerator_get_default_mod_mask());
+    const guint key = gdk_keyval_to_lower(event.keyval);
+    for (const auto& [id, accel]: style->shortcuts) {
+        if (accel.empty()) {
+            continue;
+        }
+        guint k = 0;
+        GdkModifierType m{};
+        gtk_accelerator_parse(accel.c_str(), &k, &m);
+        if (k != 0 && gdk_keyval_to_lower(k) == key && m == state) {
+            runMarkdownAction(id);
+            return true;
+        }
+    }
+    return false;
+}
+
+void TextEditor::runMarkdownAction(const std::string& id) {
+    if (id == "bold") {
+        wrapSelection("**", "**");
+    } else if (id == "italic") {
+        wrapSelection("*", "*");
+    } else if (id == "strike") {
+        wrapSelection("~~", "~~");
+    } else if (id == "highlight") {
+        wrapSelection("==", "==");
+    } else if (id == "code") {
+        wrapSelection("`", "`");
+    } else if (id == "link") {
+        markdownLink();
+    } else if (id == "codeblock") {
+        markdownCodeBlock();
+    } else if (id == "codelanguage") {
+        chooseCodeLanguage();
+    } else if (id == "heading") {
+        editLines([](std::string_view line) {
+            size_t n = 0;
+            while (n < line.size() && line[n] == '#') {
+                n++;
+            }
+            std::string_view rest = line;
+            if (n > 0 && n < line.size() && line[n] == ' ') {
+                rest = line.substr(n + 1);
+            } else {
+                n = 0;
+            }
+            size_t level = (n + 1) % 7;  // None -> H1 -> ... -> H6 -> none
+            return level == 0 ? std::string(rest) : std::string(level, '#') + " " + std::string(rest);
+        });
+    } else if (id == "task") {
+        editLines([](std::string_view line) {
+            for (const char* m: {"- ", "* ", "+ "}) {
+                if (line.substr(0, 2) == m) {
+                    std::string_view rest = line.substr(2);
+                    if (rest.substr(0, 4) == "[ ] ") {
+                        return std::string(m) + "[x] " + std::string(rest.substr(4));
+                    }
+                    if (rest.substr(0, 4) == "[x] " || rest.substr(0, 4) == "[X] ") {
+                        return std::string(m) + "[ ] " + std::string(rest.substr(4));
+                    }
+                    return std::string(m) + "[ ] " + std::string(rest);
+                }
+            }
+            return "- [ ] " + std::string(line);
+        });
+    } else if (id == "bullet") {
+        editLines([](std::string_view line) {
+            if (line.substr(0, 2) == "- " || line.substr(0, 2) == "* " || line.substr(0, 2) == "+ ") {
+                return std::string(line.substr(2));
+            }
+            return "- " + std::string(line);
+        });
+    } else if (id == "quote") {
+        editLines([](std::string_view line) {
+            if (line.substr(0, 2) == "> ") {
+                return std::string(line.substr(2));
+            }
+            if (line.substr(0, 1) == ">") {
+                return std::string(line.substr(1));
+            }
+            return "> " + std::string(line);
+        });
+    }
+}
+
+void TextEditor::editLines(const std::function<std::string(std::string_view)>& fn) {
+    resetImContext();
+    GtkTextBuffer* buf = this->buffer.get();
+    GtkTextIter insert;
+    GtkTextIter bound;
+    gtk_text_buffer_get_iter_at_mark(buf, &insert, gtk_text_buffer_get_insert(buf));
+    gtk_text_buffer_get_iter_at_mark(buf, &bound, gtk_text_buffer_get_selection_bound(buf));
+    const int cursorLine = gtk_text_iter_get_line(&insert);
+    // Keep the cursor at the same distance from the end of its line
+    GtkTextIter lineEnd = insert;
+    if (!gtk_text_iter_ends_line(&lineEnd)) {
+        gtk_text_iter_forward_to_line_end(&lineEnd);
+    }
+    const int fromEnd = gtk_text_iter_get_offset(&lineEnd) - gtk_text_iter_get_offset(&insert);
+    const int l1 = std::min(cursorLine, gtk_text_iter_get_line(&bound));
+    const int l2 = std::max(cursorLine, gtk_text_iter_get_line(&bound));
+
+    gtk_text_buffer_begin_user_action(buf);
+    for (int l = l1; l <= l2; l++) {
+        GtkTextIter s;
+        gtk_text_buffer_get_iter_at_line(buf, &s, l);
+        GtkTextIter e = s;
+        if (!gtk_text_iter_ends_line(&e)) {
+            gtk_text_iter_forward_to_line_end(&e);
+        }
+        auto lineText = xoj::util::OwnedCString::assumeOwnership(gtk_text_buffer_get_text(buf, &s, &e, true));
+        std::string_view line(lineText.get());
+        size_t indent = 0;
+        while (indent < line.size() && (line[indent] == ' ' || line[indent] == '\t')) {
+            indent++;
+        }
+        std::string replaced = std::string(line.substr(0, indent)) + fn(line.substr(indent));
+        if (replaced == line) {
+            continue;
+        }
+        gtk_text_buffer_delete(buf, &s, &e);
+        gtk_text_buffer_get_iter_at_line(buf, &s, l);
+        gtk_text_buffer_insert(buf, &s, replaced.c_str(), static_cast<int>(replaced.size()));
+    }
+    GtkTextIter c;
+    gtk_text_buffer_get_iter_at_line(buf, &c, cursorLine);
+    if (!gtk_text_iter_ends_line(&c)) {
+        gtk_text_iter_forward_to_line_end(&c);
+    }
+    const int lineStartOffset = gtk_text_iter_get_offset(&c) - gtk_text_iter_get_line_offset(&c);
+    gtk_text_iter_set_offset(&c, std::max(lineStartOffset, gtk_text_iter_get_offset(&c) - fromEnd));
+    gtk_text_buffer_place_cursor(buf, &c);
+    gtk_text_buffer_end_user_action(buf);
+
+    this->contentsChanged(true);
+    this->repaintEditor();
+}
+
+void TextEditor::chooseCodeLanguage() {
+    // Find the code block of the cursor
+    std::string content = cloneToStdString(this->buffer.get());
+    auto parsed = xoj::markdown::parse(content);
+    GtkTextIter cursor = getIteratorAtCursor(this->buffer.get());
+    const auto line = static_cast<size_t>(gtk_text_iter_get_line(&cursor));
+    if (line >= parsed.lines.size() || parsed.lines[line].block < 0) {
+        gtk_widget_error_bell(this->xournalWidget);
+        return;
+    }
+    const auto& block = parsed.blocks[static_cast<size_t>(parsed.lines[line].block)];
+    if (block.type != xoj::markdown::Block::Type::CODE || viewPool->empty()) {
+        gtk_widget_error_bell(this->xournalWidget);
+        return;
+    }
+    const int fenceLine = static_cast<int>(block.firstLine);
+    auto box = viewPool->front().toWidgetCoordinates(textElement->getTransformation() *
+                                                     xoj::util::Rectangle<double>(this->cursorBox));
+    GdkRectangle rect{static_cast<int>(box.x), static_cast<int>(box.y), std::max(1, static_cast<int>(box.width)),
+                      std::max(1, static_cast<int>(box.height))};
+    CodeLanguagePicker::show(this->xournalWidget, rect, block.info,
+                             [this, fenceLine, alive = this->alive](const std::string& lang) {
+        if (!*alive) {
+            return;  // The edition ended while the picker was open
+        }
+        // Rewrite the opening fence line with the new language
+        GtkTextBuffer* buf = this->buffer.get();
+        GtkTextIter s;
+        gtk_text_buffer_get_iter_at_line(buf, &s, fenceLine);
+        GtkTextIter e = s;
+        if (!gtk_text_iter_ends_line(&e)) {
+            gtk_text_iter_forward_to_line_end(&e);
+        }
+        auto lineText = xoj::util::OwnedCString::assumeOwnership(gtk_text_buffer_get_text(buf, &s, &e, true));
+        std::string l = lineText.get();
+        size_t fence = l.find_first_of("`~");
+        if (fence == std::string::npos) {
+            return;
+        }
+        size_t fenceEnd = fence;
+        while (fenceEnd < l.size() && l[fenceEnd] == l[fence]) {
+            fenceEnd++;
+        }
+        std::string replaced = l.substr(0, fenceEnd) + lang;
+        gtk_text_buffer_begin_user_action(buf);
+        gtk_text_buffer_delete(buf, &s, &e);
+        gtk_text_buffer_get_iter_at_line(buf, &s, fenceLine);
+        gtk_text_buffer_insert(buf, &s, replaced.c_str(), static_cast<int>(replaced.size()));
+        gtk_text_buffer_end_user_action(buf);
+        this->contentsChanged(true);
+        this->repaintEditor();
+    });
+}
+
+void TextEditor::markdownCodeBlock() {
+    GtkTextBuffer* buf = this->buffer.get();
+    GtkTextIter start;
+    GtkTextIter end;
+    if (!gtk_text_buffer_get_selection_bounds(buf, &start, &end)) {
+        start = end = getIteratorAtCursor(buf);
+    }
+    std::string prefix = "```" + xoj::markdown::getStyle()->defaultCodeLanguage + "\n";
+    if (!gtk_text_iter_starts_line(&start)) {
+        prefix = "\n" + prefix;
+    }
+    std::string suffix = "\n```";
+    if (!gtk_text_iter_ends_line(&end)) {
+        suffix += "\n";
+    }
+    wrapSelection(prefix, suffix);
 }
 
 auto TextEditor::onKeyReleaseEvent(const KeyEvent& event) -> bool {
@@ -508,6 +732,60 @@ void TextEditor::increaseFontSize() {
     XojFont& font = textElement->getFont();
     font.setSize(font.getSize() + 1);
     afterFontChange();
+}
+
+auto TextEditor::wrapSelection(std::string_view prefix, std::string_view suffix) -> std::pair<int, int> {
+    resetImContext();
+    GtkTextBuffer* buf = this->buffer.get();
+
+    GtkTextIter start;
+    GtkTextIter end;
+    if (!gtk_text_buffer_get_selection_bounds(buf, &start, &end)) {
+        start = end = getIteratorAtCursor(buf);
+    }
+    const int startOffset = gtk_text_iter_get_offset(&start);
+    const int endOffset = gtk_text_iter_get_offset(&end);
+    const auto prefixChars = static_cast<int>(g_utf8_strlen(prefix.data(), static_cast<gssize>(prefix.size())));
+
+    gtk_text_buffer_begin_user_action(buf);
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_offset(buf, &it, endOffset);
+    gtk_text_buffer_insert(buf, &it, suffix.data(), static_cast<int>(suffix.size()));
+    gtk_text_buffer_get_iter_at_offset(buf, &it, startOffset);
+    gtk_text_buffer_insert(buf, &it, prefix.data(), static_cast<int>(prefix.size()));
+
+    const std::pair<int, int> inner{startOffset + prefixChars, endOffset + prefixChars};
+    GtkTextIter a;
+    GtkTextIter b;
+    gtk_text_buffer_get_iter_at_offset(buf, &a, inner.first);
+    gtk_text_buffer_get_iter_at_offset(buf, &b, inner.second);
+    gtk_text_buffer_select_range(buf, &b, &a);
+    gtk_text_buffer_end_user_action(buf);
+
+    this->contentsChanged(true);
+    this->repaintEditor();
+    return inner;
+}
+
+void TextEditor::markdownLink() {
+    constexpr std::string_view URL_PREFIX = "https://";
+    auto [labelStart, labelEnd] = wrapSelection("[", std::string("](") + std::string(URL_PREFIX) + ")");
+    GtkTextBuffer* buf = this->buffer.get();
+    GtkTextIter a;
+    GtkTextIter b;
+    if (labelStart == labelEnd) {
+        // No selection: put the cursor between the brackets, to type the label
+        gtk_text_buffer_get_iter_at_offset(buf, &a, labelStart);
+        gtk_text_buffer_place_cursor(buf, &a);
+    } else {
+        // Select the URL placeholder, to type it over
+        const int urlStart = labelEnd + 2;
+        gtk_text_buffer_get_iter_at_offset(buf, &a, urlStart);
+        gtk_text_buffer_get_iter_at_offset(buf, &b, urlStart + static_cast<int>(URL_PREFIX.size()));
+        gtk_text_buffer_select_range(buf, &b, &a);
+    }
+    this->contentsChanged(true);
+    this->repaintEditor();
 }
 
 void TextEditor::toggleBoldFace() {
@@ -863,7 +1141,12 @@ void TextEditor::moveCursorIterator(const GtkTextIter* newLocation, gboolean ext
         blinkCallback(this);
     }
 
-    if (selectionChanged) {
+    if (computeRevealedLines() != this->lastRevealed) {
+        // Live Preview: the cursor moved to other lines, whose markup must be shown (and the previous ones hidden)
+        this->layoutStatus = LayoutStatus::NEEDS_ATTRIBUTES_UPDATE;
+        this->repaintEditor(true);
+        this->computeVirtualCursorPosition();
+    } else if (selectionChanged) {
         // The selection background color is set through Pango attributes
         this->layoutStatus = LayoutStatus::NEEDS_ATTRIBUTES_UPDATE;
         // Repaint the entire box. Computing the exact area that was (un)selected would be better but complicated
@@ -1133,12 +1416,16 @@ void TextEditor::setTextToPangoLayout(PangoLayout* pl) const {
         std::string txt = cloneWithInsertToStdString(this->buffer.get(), preed);
 
         int pos = getByteOffsetOfCursor(this->buffer.get());
-        xoj::util::PangoAttrListSPtr attrlist(pango_attr_list_new(), xoj::util::adopt);
+        pango_layout_set_text(pl, txt.c_str(), static_cast<int>(txt.length()));
+        // Markdown Live Preview, with the preedit attributes on top
+        this->lastRevealed = computeRevealedLines();
+        this->markdown = xoj::markdown::render(pl, this->textElement->getColor(), &this->lastRevealed);
+        xoj::util::PangoAttrListSPtr attrlist =
+                this->markdown.attrs ? this->markdown.attrs :
+                                       xoj::util::PangoAttrListSPtr(pango_attr_list_new(), xoj::util::adopt);
         pango_attr_list_splice(attrlist.get(), this->preeditAttrList.get(), pos, static_cast<int>(preed.length()));
 
         pango_layout_set_attributes(pl, attrlist.get());
-
-        pango_layout_set_text(pl, txt.c_str(), static_cast<int>(txt.length()));
     } else if (showsSizePreview()) {
         // Ghost letter showing how big the new text will be while its size is being dragged
         constexpr std::string_view PREVIEW_TEXT = "A";
@@ -1147,16 +1434,38 @@ void TextEditor::setTextToPangoLayout(PangoLayout* pl) const {
         pango_attr_list_insert(attrlist.get(), pango_attr_foreground_alpha_new(PREVIEW_ALPHA));
         pango_layout_set_attributes(pl, attrlist.get());
         pango_layout_set_text(pl, PREVIEW_TEXT.data(), static_cast<int>(PREVIEW_TEXT.size()));
+        this->markdown = {};
     } else {
-        setSelectionAttributesToPangoLayout(pl);
         pango_layout_set_text(pl, cloneToCString(this->buffer.get()).get(), -1);
+        setSelectionAttributesToPangoLayout(pl);  // Uses the layout's text
     }
+}
+
+auto TextEditor::computeRevealedLines() const -> std::vector<bool> {
+    GtkTextBuffer* buf = this->buffer.get();
+    std::vector<bool> revealed(static_cast<size_t>(gtk_text_buffer_get_line_count(buf)), false);
+    GtkTextIter insert;
+    GtkTextIter bound;
+    gtk_text_buffer_get_iter_at_mark(buf, &insert, gtk_text_buffer_get_insert(buf));
+    gtk_text_buffer_get_iter_at_mark(buf, &bound, gtk_text_buffer_get_selection_bound(buf));
+    int l1 = gtk_text_iter_get_line(&insert);
+    int l2 = gtk_text_iter_get_line(&bound);
+    for (int l = std::min(l1, l2); l <= std::max(l1, l2) && l < static_cast<int>(revealed.size()); l++) {
+        revealed[static_cast<size_t>(l)] = true;
+    }
+    return revealed;
 }
 
 Color TextEditor::getSelectionColor() const { return this->control->getSettings()->getSelectionColor(); }
 
 void TextEditor::setSelectionAttributesToPangoLayout(PangoLayout* pl) const {
-    xoj::util::PangoAttrListSPtr attrlist(pango_attr_list_new(), xoj::util::adopt);
+    // Markdown Live Preview: the markup stays in the text (hidden, or dimmed on the cursor's lines), so that buffer
+    // and layout offsets coincide
+    this->lastRevealed = computeRevealedLines();
+    this->markdown = xoj::markdown::render(pl, this->textElement->getColor(), &this->lastRevealed);
+    xoj::util::PangoAttrListSPtr attrlist = this->markdown.attrs ?
+                                                    this->markdown.attrs :
+                                                    xoj::util::PangoAttrListSPtr(pango_attr_list_new(), xoj::util::adopt);
 
     GtkTextIter start;
     GtkTextIter end;
@@ -1183,6 +1492,9 @@ void TextEditor::updateBoxes() {
     this->boxes = Text::computeBoxesForLayout(getUpToDateLayout(), this->currentWrapWidth);
     auto edBounds = boxes.effectiveBounds;
     edBounds.width = std::max(edBounds.width, boxes.theoreticalSize.width);
+    if (auto deco = xoj::markdown::decorationBounds(getUpToDateLayout(), this->markdown)) {
+        edBounds.unite(*deco);  // Code block backgrounds... overhang the text
+    }
     this->previousBoundingBox = Range(this->textElement->getTransformation() * edBounds);
 }
 

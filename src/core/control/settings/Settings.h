@@ -29,6 +29,7 @@
 #include "util/Color.h"                          // for Color
 
 #include "LatexSettings.h"         // for LatexSettings
+#include "MarkdownSettings.h"      // for MarkdownSettings
 #include "PageTemplateSettings.h"  // for PageTemplateSettings
 #include "RecolorParameters.h"     // for RecolorParameters
 #include "SettingsEnums.h"         // for InputDeviceTypeOption
@@ -622,6 +623,7 @@ public:
     void transactionEnd();
 
     LatexSettings latexSettings{};
+    MarkdownSettings markdownSettings{};
 
     inline const fs::path& getSettingsFile() const { return savePath; }
 

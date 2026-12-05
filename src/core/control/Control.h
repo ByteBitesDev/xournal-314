@@ -148,6 +148,8 @@ public:
 
     // Menu edit
     void showSettings();
+    /// Publishes the Markdown settings to the renderer and re-renders the texts
+    void applyMarkdownSettings();
 
     // Menu Help
     void showAbout();

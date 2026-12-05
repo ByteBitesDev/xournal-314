@@ -145,6 +145,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
     }
     this->settings->load();
     this->loadPaletteFromSettings();
+    xoj::markdown::setStyle(std::make_shared<const xoj::markdown::Style>(this->settings->markdownSettings));
 
     this->pageTypes = new PageTypeHandler(gladeSearchPath);
 
@@ -1420,7 +1421,7 @@ void Control::showSettings() {
     auto dlg = xoj::popup::PopupWindowWrapper<SettingsDialog>(
             this->gladeSearchPath, settings, this,
             std::vector<fs::path>{Util::getBuiltInPaletteDirectoryPath(), Util::getCustomPaletteDirectoryPath()},
-            [ctrl = this, settingsBeforeDialog]() {
+            [ctrl = this, settingsBeforeDialog, markdownBefore = settings->markdownSettings]() {
                 Settings* settings = ctrl->getSettings();
                 MainWindow* win = ctrl->win;
                 XournalView* xournal = win->getXournal();
@@ -1514,8 +1515,38 @@ void Control::showSettings() {
 
                 ctrl->getActionDatabase()->setActionState(Action::TOGGLE_TOUCH_DRAWING,
                                                           settings->getTouchDrawingEnabled());
+
+                if (!(markdownBefore == settings->markdownSettings)) {
+                    ctrl->applyMarkdownSettings();
+                }
             });
     dlg.show(GTK_WINDOW(this->win->getWindow()));
+}
+
+void Control::applyMarkdownSettings() {
+    xoj::markdown::setStyle(std::make_shared<const xoj::markdown::Style>(this->settings->markdownSettings));
+    if (!this->doc || !this->win) {
+        return;
+    }
+    {
+        // The size of the texts depends on the rendering
+        std::lock_guard<Document> lock(*this->doc);
+        for (size_t p = 0; p < this->doc->getPageCount(); p++) {
+            for (Layer* layer: this->doc->getPage(p)->getLayers()) {
+                for (auto& e: layer->getElements()) {
+                    if (e->getType() == ELEMENT_TEXT) {
+                        static_cast<Text*>(e.get())->invalidateLayout();
+                    }
+                }
+            }
+        }
+    }
+    for (auto& view: this->win->getXournal()->getViewPages()) {
+        view->rerenderPage();
+    }
+    if (TextEditor* editor = getTextEditor(); editor) {
+        editor->setFont(editor->getTextElement()->getFont());  // Relayout the edited text
+    }
 }
 
 static std::unique_ptr<Document> createNewDocument(Control* ctrl, fs::path filepath,

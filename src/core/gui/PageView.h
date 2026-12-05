@@ -14,6 +14,7 @@
 #include <cstddef>  // for size_t
 #include <memory>   // for unique_ptr, shared_ptr
 #include <mutex>    // for mutex
+#include <optional>  // for optional
 #include <string>   // for string
 #include <vector>   // for vector
 
@@ -23,6 +24,7 @@
 
 #include "gui/inputdevices/DeviceId.h"
 #include "gui/inputdevices/InputEvents.h"
+#include "model/MarkdownRender.h"     // for HitArea
 #include "model/PageListener.h"       // for PageListener
 #include "model/PageRef.h"            // for PageRef
 #include "util/Rectangle.h"           // for Rectangle
@@ -41,6 +43,7 @@ class SearchControl;
 class Selector;
 class Settings;
 class Text;
+class Layer;
 class TextEditor;
 class LinkHandler;
 class VerticalToolHandler;
@@ -193,6 +196,20 @@ public:  // listener
 
 private:
     void startText(double x, double y);
+
+    struct MarkdownHit {
+        Text* text;
+        Layer* layer;
+        xoj::markdown::HitArea area;
+    };
+    /// Clickable Markdown area (link, checkbox, code language) of a (non edited) Text element at page coordinates
+    std::optional<MarkdownHit> findMarkdownHit(double x, double y) const;
+    /// Ctrl+click on a Markdown area: opens the link, toggles the checkbox or changes the code language
+    void onMarkdownClick(const MarkdownHit& hit);
+    /// Replaces the text of a Text element (undoable)
+    void replaceTextContent(Text* text, Layer* layer, std::string newText);
+    /// Shows a hand cursor and a tooltip when Ctrl is held over a clickable Markdown area
+    void updateMarkdownLinkHover(double x, double y, bool controlDown);
 
     void startLink();
 

@@ -1,6 +1,7 @@
 #include "Settings.h"
 
 #include <algorithm>    // for max
+#include <string_view>  // for string_view
 #include <cstdint>      // for uint32_t, int32_t
 #include <cstdio>       // for sscanf, size_t
 #include <cstdlib>      // for atoi
@@ -54,6 +55,8 @@ constexpr auto DEFAULT_ZOOM_STEP_SCROLL{1.};
 #define ATTACH_COMMENT(var)                     \
     com = xmlNewComment((const xmlChar*)(var)); \
     xmlAddPrevSibling(xmlNode, com);
+
+static void parseMarkdownSetting(MarkdownSettings& s, std::string_view key, const char* value);
 
 Settings::Settings(fs::path savePath): savePath(std::move(savePath)), loadPath(this->savePath) { loadDefault(); }
 
@@ -684,6 +687,9 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->doActionOnStrokeFiltered = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("trySelectOnStrokeFiltered")) == 0) {
         this->trySelectOnStrokeFiltered = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrncmp(name, reinterpret_cast<const xmlChar*>("markdownSettings."), 17) == 0) {
+        parseMarkdownSetting(this->markdownSettings, reinterpret_cast<const char*>(name) + 17,
+                             reinterpret_cast<const char*>(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.autoCheckDependencies")) == 0) {
         this->latexSettings.autoCheckDependencies = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.defaultText")) == 0) {
@@ -910,6 +916,33 @@ auto Settings::savePropertyDouble(const gchar* key, double value, xmlNodePtr par
     g_ascii_formatd(text, G_ASCII_DTOSTR_BUF_SIZE, Util::PRECISION_FORMAT_STRING, value);
     xmlNodePtr xmlNode = saveProperty(key, text, parent);
     return xmlNode;
+}
+
+/// Parses a "markdownSettings.<key>" property
+static void parseMarkdownSetting(MarkdownSettings& s, std::string_view key, const char* value) {
+    const std::string_view v = value ? value : "";
+    const bool b = v == "true";
+    if (key == "enabled") {
+        s.enabled = b;
+    } else if (key == "sourceMode") {
+        s.sourceMode = b;
+    } else if (key == "accentColor") {
+        s.accentColor = Color(static_cast<uint32_t>(g_ascii_strtoull(value, nullptr, 10)));
+    } else if (key == "quoteDesaturation") {
+        s.quoteDesaturation = std::clamp(static_cast<int>(g_ascii_strtoll(value, nullptr, 10)), 0, 100);
+    } else if (key == "strikeDoneTasks") {
+        s.strikeDoneTasks = b;
+    } else if (key == "codeFont") {
+        s.codeFont = v;
+    } else if (key == "codeScheme") {
+        s.codeScheme = v;
+    } else if (key == "defaultCodeLanguage") {
+        s.defaultCodeLanguage = v;
+    } else if (key == "showCodeLanguageLabel") {
+        s.showCodeLanguageLabel = b;
+    } else if (key.substr(0, 9) == "shortcut.") {
+        s.shortcuts[std::string(key.substr(9))] = v;
+    }
 }
 
 auto Settings::saveProperty(const gchar* key, int value, xmlNodePtr parent) -> xmlNodePtr {
@@ -1252,6 +1285,20 @@ void Settings::save() {
     SAVE_BOOL_PROP(latexSettings.externalEditorAutoConfirm);
     SAVE_STRING_PROP(latexSettings.externalEditorCmd);
     SAVE_STRING_PROP(latexSettings.temporaryFileExt);
+
+    SAVE_BOOL_PROP(markdownSettings.enabled);
+    SAVE_BOOL_PROP(markdownSettings.sourceMode);
+    xmlNode = savePropertyUnsigned("markdownSettings.accentColor", uint32_t(markdownSettings.accentColor), root);
+    SAVE_INT_PROP(markdownSettings.quoteDesaturation);
+    SAVE_BOOL_PROP(markdownSettings.strikeDoneTasks);
+    SAVE_STRING_PROP(markdownSettings.codeFont);
+    SAVE_STRING_PROP(markdownSettings.codeScheme);
+    SAVE_STRING_PROP(markdownSettings.defaultCodeLanguage);
+    SAVE_BOOL_PROP(markdownSettings.showCodeLanguageLabel);
+    for (const auto& [id, accel]: markdownSettings.shortcuts) {
+        std::string key = "markdownSettings.shortcut." + id;
+        xmlNode = saveProperty(key.c_str(), accel.c_str(), root);
+    }
 
     xmlNodePtr xmlFont = nullptr;
     xmlFont = xmlNewChild(root, nullptr, reinterpret_cast<const xmlChar*>("property"), nullptr);

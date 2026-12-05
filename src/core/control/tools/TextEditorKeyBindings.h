@@ -128,8 +128,10 @@ const TextEditor::KeyBindings TextEditor::keyBindings(
          {KeyBindings::hash(NONE, GDK_KEY_Insert), wrap<&TextEditor::toggleOverwrite>},
          {KeyBindings::hash(NONE, GDK_KEY_KP_Insert), wrap<&TextEditor::toggleOverwrite>},
 
-         {KeyBindings::hash(CTRL, GDK_KEY_b), wrap<&TextEditor::toggleBoldFace>},
-         {KeyBindings::hash(CTRL, GDK_KEY_B), wrap<&TextEditor::toggleBoldFace>},
+         // Markdown formatting shortcuts are configurable: see TextEditor::processMarkdownShortcut
+         // Bold font for the whole text box
+         {KeyBindings::hash(CTRL & SHIFT, GDK_KEY_B), wrap<&TextEditor::toggleBoldFace>},
+         {KeyBindings::hash(CTRL & SHIFT, GDK_KEY_b), wrap<&TextEditor::toggleBoldFace>},
 
          {KeyBindings::hash(CTRL, GDK_KEY_plus), wrap<&TextEditor::increaseFontSize>},
          {KeyBindings::hash(CTRL, GDK_KEY_KP_Add), wrap<&TextEditor::increaseFontSize>},
