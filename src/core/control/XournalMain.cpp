@@ -33,6 +33,7 @@
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
+#include "model/MarkdownRender.h"            // for setStyle
 #include "undo/EmergencySaveRestore.h"       // for EmergencySaveRestore
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
 #include "util/PathUtil.h"                   // for getConfigFolder, openFil...
@@ -200,8 +201,17 @@ auto loadDocumentOrExit(const fs::path& filename, ExportBackgroundType exportBac
  *
  * Calls std::exit(-2) on failure opening the input file and std::exit(-3) on export failure
  */
+/// Command line exports run without a Control: publish the user's Markdown settings so texts render as in the app
+void loadMarkdownStyleForExport() {
+    Settings settings(Util::getConfigFile(SETTINGS_XML_FILE), Util::getConfigFileWithFallback(SETTINGS_XML_FILE));
+    if (settings.load()) {
+        xoj::markdown::setStyle(std::make_shared<const xoj::markdown::Style>(settings.markdownSettings));
+    }
+}
+
 auto exportImg(fs::path infile, fs::path outfile, const char* range, const char* layerRange, int pngDpi, int pngWidth,
                int pngHeight, ExportBackgroundType exportBackground) -> int {
+    loadMarkdownStyleForExport();
     auto doc = loadDocumentOrExit(infile, exportBackground);
 
     try {
@@ -261,6 +271,7 @@ auto saveDoc(fs::path infile, fs::path outfile) -> int {
  */
 auto exportPdf(fs::path infile, fs::path outfile, const char* range, const char* layerRange,
                ExportBackgroundType exportBackground, bool progressiveMode, PdfExportBackend backend) -> int {
+    loadMarkdownStyleForExport();
     auto doc = loadDocumentOrExit(infile, exportBackground);
 
     try {

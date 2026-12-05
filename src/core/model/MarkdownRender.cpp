@@ -595,6 +595,15 @@ Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* r
         }
     }
 
+    // Base text colour of the code scheme (inserted first: the syntax colours below take precedence)
+    if (const auto fg = schemeColors(st.codeScheme).foreground; fg) {
+        for (const auto& b: r.parsed.blocks) {
+            if (b.type == Block::Type::CODE) {
+                a.color({lines[b.firstLine].range.start, lines[b.lastLine].range.end}, {fg->r, fg->g, fg->b});
+            }
+        }
+    }
+
     // Syntax highlighting of code blocks
     for (const auto& b: r.parsed.blocks) {
         if (b.type != Block::Type::CODE || b.firstLine + 1 > b.lastLine) {
@@ -725,6 +734,9 @@ void drawDecorations(cairo_t* cr, PangoLayout* layout, const Rendered& r) {
     const Rgb accent = toRgb(r.style->accentColor);
     const Rgb text3 = toRgb(r.textColor);
     const char* text = pango_layout_get_text(layout);
+    const SchemeColors scheme = schemeColors(r.style->codeScheme);
+    const Rgb codeLabelColor = scheme.foreground ? Rgb{scheme.foreground->r, scheme.foreground->g, scheme.foreground->b}
+                                                 : text3;
 
     cairo_save(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
@@ -740,7 +752,11 @@ void drawDecorations(cairo_t* cr, PangoLayout* layout, const Rendered& r) {
         const double w = width + 2 * BLOCK_OVERHANG * em;
         if (b.type == Block::Type::CODE) {
             roundedRect(cr, x, top, w, bottom - top, 0.3 * em);
-            cairo_set_source_rgba(cr, 0.5, 0.5, 0.5, 0.12);
+            if (const auto& bg = scheme.background; bg) {
+                cairo_set_source_rgb(cr, bg->r, bg->g, bg->b);
+            } else {
+                cairo_set_source_rgba(cr, 0.5, 0.5, 0.5, 0.12);
+            }
             cairo_fill(cr);
             LabelGeometry label;
             if (codeLabel(layout, r, b, geo, label)) {
@@ -753,7 +769,7 @@ void drawDecorations(cairo_t* cr, PangoLayout* layout, const Rendered& r) {
                 pango_font_description_free(desc);
                 pango_layout_set_text(l, label.text.c_str(), -1);
                 cairo_move_to(cr, label.x, label.y);
-                cairo_set_source_rgba(cr, text3.r, text3.g, text3.b, 0.45);
+                cairo_set_source_rgba(cr, codeLabelColor.r, codeLabelColor.g, codeLabelColor.b, 0.45);
                 pango_cairo_show_layout(cr, l);
             }
         } else {

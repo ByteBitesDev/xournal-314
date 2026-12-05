@@ -122,6 +122,40 @@ std::vector<std::string> availableSchemes() {
     return res;
 }
 
+SchemeColors schemeColors(const std::string& scheme) {
+#ifdef ENABLE_GTK_SOURCEVIEW
+    std::lock_guard lock(gtkSourceMutex());
+    static std::unordered_map<std::string, SchemeColors> known;
+    if (auto it = known.find(scheme); it != known.end()) {
+        return it->second;
+    }
+    SchemeColors res;
+    auto* sm = gtk_source_style_scheme_manager_get_default();
+    if (auto* sch = gtk_source_style_scheme_manager_get_scheme(sm, scheme.c_str())) {
+        if (auto* style = gtk_source_style_scheme_get_style(sch, "text")) {  // Owned by the scheme
+            auto read = [style](const char* prop, const char* setProp) -> std::optional<RgbColor> {
+                gchar* value = nullptr;
+                gboolean set = false;
+                g_object_get(style, prop, &value, setProp, &set, nullptr);
+                auto owned = xoj::util::OwnedCString::assumeOwnership(value);
+                GdkRGBA c;
+                if (set && owned.get() && gdk_rgba_parse(&c, owned.get())) {
+                    return RgbColor{c.red, c.green, c.blue};
+                }
+                return std::nullopt;
+            };
+            res.foreground = read("foreground", "foreground-set");
+            res.background = read("background", "background-set");
+        }
+    }
+    known.emplace(scheme, res);
+    return res;
+#else
+    (void)scheme;
+    return {};
+#endif
+}
+
 std::vector<HlSpan> highlight(const std::string& language, const std::string& code, const std::string& scheme) {
 #ifdef ENABLE_GTK_SOURCEVIEW
     if (code.empty() || language.empty()) {

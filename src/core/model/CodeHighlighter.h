@@ -8,8 +8,9 @@
 
 #pragma once
 
-#include <cstddef>  // for size_t
-#include <string>   // for string
+#include <cstddef>   // for size_t
+#include <optional>  // for optional
+#include <string>    // for string
 #include <utility>  // for pair
 #include <vector>   // for vector
 
@@ -42,5 +43,18 @@ std::vector<std::pair<std::string, std::string>> availableLanguages();
 
 /// All style scheme ids
 std::vector<std::string> availableSchemes();
+
+struct RgbColor {
+    double r = 0, g = 0, b = 0;
+};
+
+/// Base colours of a style scheme (its "text" style). Unset when the scheme does not define them (e.g. "classic")
+struct SchemeColors {
+    std::optional<RgbColor> foreground;
+    std::optional<RgbColor> background;
+};
+
+/// Cached. Thread safe.
+SchemeColors schemeColors(const std::string& scheme);
 
 }  // namespace xoj::markdown
