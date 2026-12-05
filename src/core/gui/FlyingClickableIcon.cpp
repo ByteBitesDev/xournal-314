@@ -38,9 +38,12 @@ static xoj::util::Point<char> anchorToPoint(FlyingClickableIcon::Anchor a) {
 }
 
 FlyingClickableIcon::FlyingClickableIcon(MainWindow* theMainWindow, const char* icon, Anchor a):
+        FlyingClickableIcon(theMainWindow, gtk_image_new_from_icon_name(icon), a) {}
+
+FlyingClickableIcon::FlyingClickableIcon(MainWindow* theMainWindow, GtkWidget* content, Anchor a):
         mainWindow(theMainWindow),
         overlay(GTK_OVERLAY(gtk_widget_get_ancestor(mainWindow->getXournal()->getWidget(), GTK_TYPE_OVERLAY))),
-        widget(gtk_image_new_from_icon_name(icon), xoj::util::adopt),
+        widget(content, xoj::util::adopt),
         anchor(anchorToPoint(a)) {
     gtk_widget_add_css_class(widget.get(), "flying-icon");
     gtk_widget_add_css_class(widget.get(), "background");

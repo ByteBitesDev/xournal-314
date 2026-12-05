@@ -225,3 +225,30 @@ image.flying-icon.TL {
 image.flying-icon.TR {
     border-radius: 50% 50% 50% 0%;
 }
+
+/* Floating text format bar (alignment, font size) above the text box under edition */
+box.flying-icon.text-format-bar {
+    margin: 1px;
+    padding: 2px 4px;
+    border-radius: 6px;
+    border: 1px solid alpha(currentColor, 0.2);
+}
+box.text-format-bar button {
+    min-height: 0;
+    min-width: 0;
+    padding: 3px;
+}
+box.text-format-bar button.font-family {
+    padding: 2px 6px;
+}
+box.text-format-bar spinbutton {
+    min-height: 0;
+}
+box.text-format-bar spinbutton entry {
+    min-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+box.text-format-bar spinbutton button {
+    padding: 0 4px;
+}

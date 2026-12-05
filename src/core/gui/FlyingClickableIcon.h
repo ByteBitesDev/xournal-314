@@ -27,6 +27,8 @@ public:
     enum class Anchor { NORTH_EAST, NORTH, NORTH_WEST, EAST, CENTER, WEST, SOUTH_EAST, SOUTH, SOUTH_WEST };
 
     FlyingClickableIcon(MainWindow* theMainWindow, const char* iconName, Anchor a);
+    /// Flying widget with arbitrary content (takes ownership of `content`)
+    FlyingClickableIcon(MainWindow* theMainWindow, GtkWidget* content, Anchor a);
     virtual ~FlyingClickableIcon();
 
 public:

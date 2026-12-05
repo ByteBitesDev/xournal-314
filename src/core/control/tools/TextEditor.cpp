@@ -15,6 +15,7 @@
 #include "control/actions/ActionDatabase.h"
 #include "control/settings/Settings.h"
 #include "gui/FlyingClickableIcon.h"
+#include "gui/TextFormatBar.h"
 #include "gui/dialog/CodeLanguagePicker.h"
 #include "gui/XournalppCursor.h"  // for XournalppCursor
 #include "model/Document.h"       // for Document
@@ -303,10 +304,12 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
         icon->addSignal(vadj, g_signal_connect(vadj, "changed", cb, this));
         return icon;
     }();
+    this->formatBar = std::make_unique<TextFormatBar>(control, this);
 }
 
 TextEditor::~TextEditor() {
     *this->alive = false;
+    this->formatBar.reset();
     gtk_im_context_focus_out(this->imContext.get());
 
     this->xournalWidget = nullptr;
@@ -1183,6 +1186,16 @@ void TextEditor::updateDraggableIcons() const {
 
         moveIcon->setPosition({round_cast<int>(moveIconPos.x), round_cast<int>(moveIconPos.y)});
         extendIcon->setPosition({round_cast<int>(extendIconPos.x), round_cast<int>(extendIconPos.y)});
+
+        if (formatBar) {
+            // The wrap handle is anchored at its bottom-left corner
+            GtkRequisition ext;
+            gtk_widget_get_preferred_size(extendIcon->getWidget(), nullptr, &ext);
+            GdkRectangle extendArea = {round_cast<int>(extendIconPos.x), round_cast<int>(extendIconPos.y) - ext.height,
+                                       ext.width, ext.height};
+            formatBar->setPosition({round_cast<int>(moveIconPos.x), round_cast<int>(moveIconPos.y)}, extendArea);
+            formatBar->showFont(textElement->getFont());
+        }
     }
 }
 
@@ -1491,7 +1504,9 @@ void TextEditor::updateBoxes() {
      */
     this->boxes = Text::computeBoxesForLayout(getUpToDateLayout(), this->currentWrapWidth);
     auto edBounds = boxes.effectiveBounds;
-    edBounds.width = std::max(edBounds.width, boxes.theoreticalSize.width);
+    // The editor's frame spans the whole theoretical box. With centered/right-aligned wrapped text, the effective
+    // bounds start right of the box's left edge: unite (not just widen), or repaints leave pieces of old frames.
+    edBounds.unite(xoj::util::Rectangle<double>(0, 0, boxes.theoreticalSize.width, boxes.theoreticalSize.height));
     if (auto deco = xoj::markdown::decorationBounds(getUpToDateLayout(), this->markdown)) {
         edBounds.unite(*deco);  // Code block backgrounds... overhang the text
     }

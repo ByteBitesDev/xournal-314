@@ -38,6 +38,7 @@ class Control;
 class TextEditorCallbacks;
 struct KeyEvent;
 class FlyingClickableIcon;
+class TextFormatBar;
 class TextAlignment;
 
 namespace xoj::util {
@@ -239,6 +240,7 @@ private:
 
     std::unique_ptr<FlyingClickableIcon> moveIcon;
     std::unique_ptr<FlyingClickableIcon> extendIcon;
+    std::unique_ptr<TextFormatBar> formatBar;  ///< Alignment and font size, above the box right of the move handle
 
     double currentWrapWidth;  ///< Wrap width. May differ from textElement->getWrap() while resizing the text area
 
