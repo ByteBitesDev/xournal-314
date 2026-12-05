@@ -6451,7 +6451,7 @@ If available select &lt;small&gt;&lt;tt&gt;pulse&lt;/tt&gt;&lt;/small&gt; as inp
               <object class="GtkLabel" id="latexTabLabel">
                 <property name="visible">True</property>
                 <property name="can-focus">False</property>
-                <property name="label">LaTeX</property>
+                <property name="label">LaTeX (legacy)</property>
               </object>
               <packing>
                 <property name="position">11</property>
