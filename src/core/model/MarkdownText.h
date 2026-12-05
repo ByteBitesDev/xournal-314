@@ -11,6 +11,7 @@
  * links, \ escapes.
  * Blocks: # to ###### headings, - * + bullets, - [ ] / - [x] tasks, 1. numbered items, > quotes, > [!type] callouts,
  * --- *** ___ rules, ``` / ~~~ fenced code blocks with a language.
+ * Math: $inline$ and $$display$$ (on one line, or as a block from a line starting with $$ to a line ending with $$).
  *
  * @license GNU GPLv2 or later
  */
@@ -34,6 +35,7 @@ enum Flag : uint32_t {
     CODE = 1 << 4,
     LINK = 1 << 5,
     SYNTAX = 1 << 6,  ///< Markup characters: hidden in Live Preview, dimmed on revealed lines
+    MATH = 1 << 7,    ///< LaTeX math (the $ delimiters also have SYNTAX)
 };
 
 /// A byte range [start, end) of the raw text
@@ -56,6 +58,15 @@ struct LinkRun {
     std::string url;
 };
 
+/// A LaTeX formula: [start, end) includes the $ / $$ delimiters, `body` is the TeX source between them
+struct MathSpan {
+    size_t start;
+    size_t end;
+    Range body;
+    bool display;    ///< $$...$$
+    int block = -1;  ///< Index in Parsed::blocks if the formula is a math block (alone on its line(s))
+};
+
 enum class LineKind {
     PLAIN,
     HEADING,
@@ -69,6 +80,7 @@ enum class LineKind {
     FENCE_OPEN,
     FENCE_CLOSE,
     CODE,
+    MATH,  ///< Line of a math block
 };
 
 struct LineInfo {
@@ -84,11 +96,11 @@ struct LineInfo {
     Range taskBox;     ///< "[ ]" / "[x]" of tasks
     Range calloutTag;  ///< "[!type]" (with an optional + or -) of callout starts
     Range content;     ///< The text after the markup
-    int block = -1;    ///< Index in Parsed::blocks, for code blocks and callouts
+    int block = -1;    ///< Index in Parsed::blocks, for code blocks, callouts and math blocks
 };
 
 struct Block {
-    enum class Type { CODE, CALLOUT } type;
+    enum class Type { CODE, CALLOUT, MATH } type;
     size_t firstLine;
     size_t lastLine;
     std::string info;  ///< Code: the language (may be empty). Callout: the type, lower case (e.g. "note")
@@ -98,6 +110,7 @@ struct Block {
 struct Parsed {
     std::vector<Run> runs;
     std::vector<LinkRun> links;
+    std::vector<MathSpan> math;  ///< In text order
     std::vector<LineInfo> lines;
     std::vector<Block> blocks;
 };

@@ -11,6 +11,7 @@
 #include "util/raii/GObjectSPtr.h"
 
 #include "CodeHighlighter.h"
+#include "MathRenderer.h"
 
 namespace xoj::markdown {
 
@@ -217,12 +218,15 @@ void roundedRect(cairo_t* cr, double x, double y, double w, double h, double rad
 // Shapes
 
 struct ShapeData {
-    enum class Kind { SPACER, BULLET, BOX, BOX_CHECKED, CALLOUT } kind;
+    enum class Kind { SPACER, BULLET, BOX, BOX_CHECKED, CALLOUT, MATH } kind;
     Rgb color{0, 0, 0};
     double em = 12;
     std::string calloutType;
     std::string title;  ///< CALLOUT: drawn after the icon if not empty
     std::string font;   ///< CALLOUT: font family of the title
+    std::shared_ptr<const math::Formula> formula;  ///< MATH
+    double scale = 1;                              ///< MATH: of the formula
+    double offsetX = 0;                            ///< MATH: of the formula in the shape (for centring)
 };
 
 gpointer copyShapeData(gconstpointer data) { return new ShapeData(*static_cast<const ShapeData*>(data)); }
@@ -334,6 +338,11 @@ void shapeRenderer(cairo_t* cr, PangoAttrShape* attr, gboolean doPath, gpointer)
             }
             break;
         }
+        case ShapeData::Kind::MATH:
+            if (d.formula) {
+                d.formula->draw(cr, x + d.offsetX, baseline, d.scale);  // With the text colour (the current source)
+            }
+            break;
         case ShapeData::Kind::CALLOUT:
             drawCalloutIcon(cr, x, baseline, d);
             if (!d.title.empty()) {
@@ -418,6 +427,16 @@ public:
                start, start + len);
     }
 
+    /// Replaces the character at `start` (of length `len` bytes) with a shape of the given metrics (in points)
+    void shapeBox(size_t start, size_t len, double width, double ascent, double descent, ShapeData data) {
+        PangoRectangle r = {0, -static_cast<int>(ascent * PANGO_SCALE), static_cast<int>(width * PANGO_SCALE),
+                            static_cast<int>((ascent + descent) * PANGO_SCALE)};
+        data.em = em;
+        insert(pango_attr_shape_new_with_data(&r, &r, new ShapeData(std::move(data)), copyShapeData,
+                                              destroyShapeData),
+               start, start + len);
+    }
+
     void color(Range r, Rgb c) {
         if (!r.empty()) {
             insert(pango_attr_foreground_new(u16(c.r), u16(c.g), u16(c.b)), r);
@@ -451,6 +470,73 @@ void installShapeRenderer(PangoContext* context) {
 // ----------------------------------------------------------------------------------------------------------------
 // Attributes
 
+namespace {
+
+/// Formulas on the lines that are not revealed: compiled ones become shapes, the others stay as (dimmed) source
+void renderMath(AttrBuilder& a, PangoLayout* layout, const Rendered& r, std::string_view raw) {
+    const Style& st = *r.style;
+    const auto& lines = r.parsed.lines;
+    for (const auto& m: r.parsed.math) {
+        const size_t lineIdx = lineAt(r.parsed, m.start);
+        if (r.revealed[lineIdx]) {
+            continue;  // The source is shown (the delimiters are dimmed like any markup)
+        }
+        if (!st.mathEnabled) {
+            a.dim(m.start, m.body.start);
+            a.dim(m.body.end, m.end);
+            continue;
+        }
+        const auto res = math::lookup(std::string(raw.substr(m.body.start, m.body.end - m.body.start)), m.display,
+                                      st.mathPreamble);
+        if (res.state == math::Result::State::PENDING) {
+            a.dim(m.start, m.end);
+            continue;
+        }
+        if (res.state == math::Result::State::ERROR || !res.formula) {
+            a.dim(m.start, m.body.start);
+            a.dim(m.body.end, m.end);
+            a.insert(pango_attr_underline_new(PANGO_UNDERLINE_ERROR), m.body);
+            a.insert(pango_attr_underline_color_new(0xE000, 0x2000, 0x2000), m.body);
+            continue;
+        }
+
+        const auto& li = lines[lineIdx];
+        const double lineScale =
+                li.kind == LineKind::HEADING ? HEADING_SCALE[std::clamp(li.headingLevel, 1, 6) - 1] : 1.0;
+        const auto& f = *res.formula;
+        const double scale = r.em / math::BASE_SIZE * st.mathScale / 100.0 * lineScale;
+        const double width = f.width * scale;
+        ShapeData d{ShapeData::Kind::MATH, {}, 0, {}, {}, {}};
+        d.formula = res.formula;
+        d.scale = scale;
+        double shapeWidth = width;
+        if (m.block >= 0) {
+            // A display block: centred in the box if it has a width
+            if (const int w = pango_layout_get_width(layout); w > 0) {
+                shapeWidth = std::max(width, static_cast<double>(w - 1) / PANGO_SCALE);
+                d.offsetX = (shapeWidth - width) / 2;
+            }
+            const auto& blk = r.parsed.blocks[static_cast<size_t>(m.block)];
+            // Everything else of the block is hidden, line by line
+            for (size_t i = blk.firstLine; i <= blk.lastLine; i++) {
+                const Range lr = lines[i].range;
+                a.hide(lr.start, std::min(lr.end, m.start));
+                a.hide(std::max(lr.start, m.start + 1), lr.end);
+#if PANGO_VERSION_CHECK(1, 50, 0)
+                if (i != lineIdx) {  // The lines without the formula collapse
+                    a.insert(pango_attr_line_height_new_absolute(1), lr.start, std::min(lr.end + 1, raw.size()));
+                }
+#endif
+            }
+        } else {
+            a.hide(m.start + 1, m.end);
+        }
+        a.shapeBox(m.start, 1, shapeWidth, f.ascent * scale, f.descent * scale, std::move(d));
+    }
+}
+
+}  // namespace
+
 Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* revealed) {
     Rendered r;
     r.style = getStyle();
@@ -463,6 +549,12 @@ Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* r
     const std::string_view raw(text, strlen(text));
     r.parsed = parse(raw);
     const auto& lines = r.parsed.lines;
+
+#if PANGO_VERSION_CHECK(1, 48, 5)
+    // With a line spacing factor (see Text::createPangoLayout), the line heights only depend on the fonts: the lines
+    // would not make room for the formulas. Texts with math stack the logical extents of their lines instead.
+    pango_layout_set_line_spacing(layout, st.mathEnabled && !r.parsed.math.empty() ? 0.0f : 1.0f);
+#endif
 
     // Revealed lines (a whole code block or callout is revealed when one of its lines is)
     r.revealed.assign(lines.size(), st.sourceMode);
@@ -637,6 +729,9 @@ Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* r
     for (const auto& run: r.parsed.runs) {
         const uint32_t f = run.flags;
         Range rg{run.start, run.end};
+        if ((f & MATH) && !r.revealed[lineAt(r.parsed, run.start)]) {
+            continue;  // Rendered below
+        }
         if (f & BOLD) {
             a.insert(pango_attr_weight_new(PANGO_WEIGHT_BOLD), rg);
         }
@@ -657,6 +752,8 @@ Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* r
             r.revealed[lineAt(r.parsed, run.start)] ? a.dim(rg) : a.hide(rg);
         }
     }
+
+    renderMath(a, layout, r, raw);
 
     r.active = true;
     return r;
@@ -772,7 +869,7 @@ void drawDecorations(cairo_t* cr, PangoLayout* layout, const Rendered& r) {
                 cairo_set_source_rgba(cr, codeLabelColor.r, codeLabelColor.g, codeLabelColor.b, 0.45);
                 pango_cairo_show_layout(cr, l);
             }
-        } else {
+        } else if (b.type == Block::Type::CALLOUT) {
             const Rgb c = calloutColor(b.info);
             roundedRect(cr, x, top, w, bottom - top, 0.3 * em);
             cairo_set_source_rgba(cr, c.r, c.g, c.b, 0.1);
@@ -846,7 +943,7 @@ std::optional<xoj::util::Rectangle<double>> decorationBounds(PangoLayout* layout
     const auto geo = lineGeometry(layout, r.parsed);
     const double width = contentWidth(layout);
     for (const auto& b: r.parsed.blocks) {
-        if (!geo[b.firstLine].set || !geo[b.lastLine].set) {
+        if (b.type == Block::Type::MATH || !geo[b.firstLine].set || !geo[b.lastLine].set) {
             continue;
         }
         const double top = geo[b.firstLine].top;

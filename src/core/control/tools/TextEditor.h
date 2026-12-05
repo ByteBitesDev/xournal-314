@@ -91,6 +91,8 @@ public:
     bool bufferEmpty() const;
 
     void setFont(XojFont font);
+    /// Re-renders the Markdown of the edited text (e.g. after the Markdown settings changed or formulas were compiled)
+    void relayoutMarkdown();
     void setColor(Color color);
     void setAlignment(TextAlignment al);
     void setJustify(bool justify);

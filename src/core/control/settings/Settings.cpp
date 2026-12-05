@@ -940,6 +940,12 @@ static void parseMarkdownSetting(MarkdownSettings& s, std::string_view key, cons
         s.defaultCodeLanguage = v;
     } else if (key == "showCodeLanguageLabel") {
         s.showCodeLanguageLabel = b;
+    } else if (key == "mathEnabled") {
+        s.mathEnabled = b;
+    } else if (key == "mathScale") {
+        s.mathScale = std::clamp(static_cast<int>(g_ascii_strtoll(value, nullptr, 10)), 25, 400);
+    } else if (key == "mathPreamble") {
+        s.mathPreamble = v;
     } else if (key.substr(0, 9) == "shortcut.") {
         s.shortcuts[std::string(key.substr(9))] = v;
     }
@@ -1295,6 +1301,9 @@ void Settings::save() {
     SAVE_STRING_PROP(markdownSettings.codeScheme);
     SAVE_STRING_PROP(markdownSettings.defaultCodeLanguage);
     SAVE_BOOL_PROP(markdownSettings.showCodeLanguageLabel);
+    SAVE_BOOL_PROP(markdownSettings.mathEnabled);
+    SAVE_INT_PROP(markdownSettings.mathScale);
+    SAVE_STRING_PROP(markdownSettings.mathPreamble);
     for (const auto& [id, accel]: markdownSettings.shortcuts) {
         std::string key = "markdownSettings.shortcut." + id;
         xmlNode = saveProperty(key.c_str(), accel.c_str(), root);

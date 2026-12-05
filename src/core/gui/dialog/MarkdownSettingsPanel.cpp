@@ -8,6 +8,7 @@
 #endif
 
 #include "model/CodeHighlighter.h"  // for availableLanguages
+#include "model/MathRenderer.h"     // for pdflatexPath
 #include "util/Color.h"
 #include "util/gtk4_helper.h"
 #include "util/i18n.h"
@@ -109,6 +110,39 @@ MarkdownSettingsPanel::MarkdownSettingsPanel() {
     gtk_widget_add_css_class(codeHint, "dim-label");
     gtk_grid_attach(GTK_GRID(code), codeHint, 0, 4, 2, 1);
     gtk_box_append(box, code);
+
+    // Math
+    gtk_box_append(box, sectionTitle(_("Math (LaTeX)")));
+    GtkWidget* mathGrid = newGrid();
+    cbMath = gtk_check_button_new_with_label(_("Render $inline$ and $$display$$ math"));
+    gtk_grid_attach(GTK_GRID(mathGrid), cbMath, 0, 0, 2, 1);
+    spinMathScale = gtk_spin_button_new_with_range(25, 400, 5);
+    gtk_widget_set_halign(spinMathScale, GTK_ALIGN_START);
+    gtk_grid_attach(GTK_GRID(mathGrid), rowLabel(_("Formula size (% of the text)")), 0, 1, 1, 1);
+    gtk_grid_attach(GTK_GRID(mathGrid), spinMathScale, 1, 1, 1, 1);
+    gtk_grid_attach(GTK_GRID(mathGrid), rowLabel(_("Preamble (packages, \\newcommand...)")), 0, 2, 2, 1);
+    textPreamble = gtk_text_view_new();
+    gtk_text_view_set_monospace(GTK_TEXT_VIEW(textPreamble), true);
+    GtkWidget* preambleScroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(preambleScroll), textPreamble);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(preambleScroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(preambleScroll), GTK_SHADOW_IN);
+    gtk_widget_set_size_request(preambleScroll, -1, 80);
+    gtk_widget_set_hexpand(preambleScroll, true);
+    gtk_grid_attach(GTK_GRID(mathGrid), preambleScroll, 0, 3, 2, 1);
+    const std::string pdflatex = xoj::markdown::math::pdflatexPath();
+    const std::string status =
+            pdflatex.empty() ? std::string(_("pdflatex was not found in PATH: formulas are shown as source. "
+                                             "Install a TeX distribution (e.g. MiKTeX or TeX Live)."))
+                             : FS(_F("Formulas are compiled with {1}. Use aligned instead of align for multi-line "
+                                     "equations.") %
+                                  pdflatex);
+    GtkWidget* mathHint = gtk_label_new(status.c_str());
+    gtk_label_set_wrap(GTK_LABEL(mathHint), true);
+    gtk_label_set_xalign(GTK_LABEL(mathHint), 0);
+    gtk_widget_add_css_class(mathHint, "dim-label");
+    gtk_grid_attach(GTK_GRID(mathGrid), mathHint, 0, 4, 2, 1);
+    gtk_box_append(box, mathGrid);
 
     // Shortcuts
     gtk_box_append(box, sectionTitle(_("Shortcuts (while editing a text box)")));
@@ -223,6 +257,9 @@ void MarkdownSettingsPanel::load(const MarkdownSettings& s) {
         gtk_entry_set_text(GTK_ENTRY(entry), s.defaultCodeLanguage.c_str());
     }
     gtk_check_button_set_active(GTK_CHECK_BUTTON(cbLanguageLabel), s.showCodeLanguageLabel);
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(cbMath), s.mathEnabled);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(spinMathScale), s.mathScale);
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(textPreamble)), s.mathPreamble.c_str(), -1);
     loadShortcuts(s.shortcuts);
 }
 
@@ -259,6 +296,16 @@ void MarkdownSettingsPanel::save(MarkdownSettings& s) const {
         }
     }
     s.showCodeLanguageLabel = gtk_check_button_get_active(GTK_CHECK_BUTTON(cbLanguageLabel));
+    s.mathEnabled = gtk_check_button_get_active(GTK_CHECK_BUTTON(cbMath));
+    s.mathScale = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(spinMathScale));
+    {
+        GtkTextBuffer* buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(textPreamble));
+        GtkTextIter start;
+        GtkTextIter end;
+        gtk_text_buffer_get_bounds(buffer, &start, &end);
+        auto text = xoj::util::OwnedCString::assumeOwnership(gtk_text_buffer_get_text(buffer, &start, &end, false));
+        s.mathPreamble = text.get() ? text.get() : "";
+    }
 
     s.shortcuts.clear();
     GtkTreeModel* model = GTK_TREE_MODEL(shortcutStore.get());

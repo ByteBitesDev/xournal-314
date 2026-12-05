@@ -41,6 +41,9 @@ private:
     GtkWidget* schemeChooser = nullptr;
     GtkWidget* comboLanguage = nullptr;
     GtkWidget* cbLanguageLabel = nullptr;
+    GtkWidget* cbMath = nullptr;
+    GtkWidget* spinMathScale = nullptr;
+    GtkWidget* textPreamble = nullptr;  ///< GtkTextView
 
     xoj::util::GObjectSPtr<GtkListStore> shortcutStore;
 };

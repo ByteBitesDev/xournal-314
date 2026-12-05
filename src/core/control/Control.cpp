@@ -80,6 +80,7 @@
 #include "model/Image.h"                                         // for Image
 #include "model/Layer.h"                                         // for Layer
 #include "model/LineStyle.h"                                     // for Line...
+#include "model/MathRenderer.h"                                  // for setOnReady
 #include "model/Link.h"                                          // for Link
 #include "model/PageType.h"                                      // for Page...
 #include "model/Setsquare.h"                                     // for Sets...
@@ -146,6 +147,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
     this->settings->load();
     this->loadPaletteFromSettings();
     xoj::markdown::setStyle(std::make_shared<const xoj::markdown::Style>(this->settings->markdownSettings));
+    xoj::markdown::math::setOnReady([this]() { this->relayoutTexts(); });
 
     this->pageTypes = new PageTypeHandler(gladeSearchPath);
 
@@ -180,6 +182,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
 }
 
 Control::~Control() {
+    xoj::markdown::math::shutdown();
     g_source_remove(this->changeTimout);
     this->enableAutosave(false);
 
@@ -1525,6 +1528,10 @@ void Control::showSettings() {
 
 void Control::applyMarkdownSettings() {
     xoj::markdown::setStyle(std::make_shared<const xoj::markdown::Style>(this->settings->markdownSettings));
+    relayoutTexts();
+}
+
+void Control::relayoutTexts() {
     if (!this->doc || !this->win) {
         return;
     }
@@ -1545,7 +1552,7 @@ void Control::applyMarkdownSettings() {
         view->rerenderPage();
     }
     if (TextEditor* editor = getTextEditor(); editor) {
-        editor->setFont(editor->getTextElement()->getFont());  // Relayout the edited text
+        editor->relayoutMarkdown();
     }
 }
 

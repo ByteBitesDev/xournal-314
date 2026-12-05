@@ -370,6 +370,13 @@ void TextEditor::afterFontChange() {
     this->repaintEditor();
 }
 
+void TextEditor::relayoutMarkdown() {
+    this->textElement->updatePangoFont(this->layout.get());
+    this->layoutStatus = LayoutStatus::NEEDS_COMPLETE_UPDATE;
+    this->repaintEditor(true);
+    this->computeVirtualCursorPosition();
+}
+
 void TextEditor::iMCommitCallback(GtkIMContext* context, const gchar* str, TextEditor* te) {
     gtk_text_buffer_begin_user_action(te->buffer.get());
 

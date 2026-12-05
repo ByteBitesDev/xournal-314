@@ -132,7 +132,8 @@ TEST(MarkdownText, codeBlocks) {
 }
 
 TEST(MarkdownText, rangesStayInsideText) {
-    for (const char* raw: {"", "\n\n", "**", "> ", "- [", "```", "> [!x", "[a](", "==a", "\\"}) {
+    for (const char* raw: {"", "\n\n", "**", "> ", "- [", "```", "> [!x", "[a](", "==a", "\\", "$", "$$", "\\$",
+                           "$$\n", "$a\\$", "$$a\\$$"}) {
         std::string s = raw;
         auto p = parse(s);
         for (const auto& r: p.runs) {
@@ -142,5 +143,90 @@ TEST(MarkdownText, rangesStayInsideText) {
         for (const auto& l: p.lines) {
             EXPECT_LE(l.range.end, s.size());
         }
+        for (const auto& m: p.math) {
+            EXPECT_LE(m.end, s.size());
+            EXPECT_LT(m.body.start, m.body.end);
+        }
     }
+}
+
+TEST(MarkdownText, inlineMath) {
+    std::string s = "Euler $e^{i\\pi}+1=0$ and $$\\sum x$$.";
+    auto p = parse(s);
+    ASSERT_EQ(p.math.size(), 2u);
+    EXPECT_EQ(sub(s, p.math[0].body), "e^{i\\pi}+1=0");
+    EXPECT_FALSE(p.math[0].display);
+    EXPECT_EQ(p.math[0].block, -1);
+    EXPECT_EQ(s.substr(p.math[0].start, p.math[0].end - p.math[0].start), "$e^{i\\pi}+1=0$");
+    EXPECT_EQ(sub(s, p.math[1].body), "\\sum x");
+    EXPECT_TRUE(p.math[1].display);
+    EXPECT_EQ(flagsAt(p, s.find('$')), MATH | SYNTAX);
+    EXPECT_EQ(flagsAt(p, s.find('^')), MATH);
+}
+
+TEST(MarkdownText, notMath) {
+    for (const char* raw: {"costs $5 and $6", "$ x$", "$x $", "\\$x$", "a $$ $$ b", "$x$5"}) {
+        EXPECT_TRUE(parse(raw).math.empty()) << raw;
+    }
+    // An escaped dollar is literal text
+    std::string s = "a \\$ b";
+    auto p = parse(s);
+    EXPECT_EQ(flagsAt(p, s.find('\\')), SYNTAX);
+    EXPECT_EQ(flagsAt(p, s.find('$')), 0u);
+}
+
+TEST(MarkdownText, mathInsideEmphasis) {
+    std::string s = "*a $x*y$ b*";
+    auto p = parse(s);
+    ASSERT_EQ(p.math.size(), 1u);
+    EXPECT_EQ(sub(s, p.math[0].body), "x*y");
+    EXPECT_TRUE(flagsAt(p, s.find('b')) & ITALIC);
+    EXPECT_TRUE(flagsAt(p, s.find('x')) & MATH);
+}
+
+TEST(MarkdownText, escapedDollarInMath) {
+    std::string s = "$a\\$b$";
+    auto p = parse(s);
+    ASSERT_EQ(p.math.size(), 1u);
+    EXPECT_EQ(sub(s, p.math[0].body), "a\\$b");
+}
+
+TEST(MarkdownText, mathBlockOneLine) {
+    std::string s = "text\n  $$\\int_0^1 x\\,dx$$  \nafter";
+    auto p = parse(s);
+    ASSERT_EQ(p.math.size(), 1u);
+    ASSERT_EQ(p.blocks.size(), 1u);
+    EXPECT_EQ(p.blocks[0].type, Block::Type::MATH);
+    EXPECT_TRUE(p.blocks[0].closed);
+    EXPECT_EQ(p.math[0].block, 0);
+    EXPECT_TRUE(p.math[0].display);
+    EXPECT_EQ(sub(s, p.math[0].body), "\\int_0^1 x\\,dx");
+    EXPECT_EQ(p.lines[1].kind, LineKind::MATH);
+    EXPECT_EQ(p.lines[2].kind, LineKind::PLAIN);
+}
+
+TEST(MarkdownText, mathBlockMultiLine) {
+    std::string s = "$$\n\\begin{aligned} a&=b \\\\\n c&=d\\end{aligned}\n$$\n**x**";
+    auto p = parse(s);
+    ASSERT_EQ(p.math.size(), 1u);
+    ASSERT_EQ(p.blocks.size(), 1u);
+    EXPECT_EQ(p.blocks[0].firstLine, 0u);
+    EXPECT_EQ(p.blocks[0].lastLine, 3u);
+    EXPECT_EQ(sub(s, p.math[0].body), "\n\\begin{aligned} a&=b \\\\\n c&=d\\end{aligned}\n");
+    for (size_t i = 0; i <= 3; i++) {
+        EXPECT_EQ(p.lines[i].kind, LineKind::MATH);
+    }
+    // No inline parsing inside the block, but after it
+    EXPECT_EQ(flagsAt(p, s.find('&')), MATH);
+    EXPECT_TRUE(flagsAt(p, s.rfind('x')) & BOLD);
+}
+
+TEST(MarkdownText, unclosedMathBlock) {
+    std::string s = "$$\na $x$ b";
+    auto p = parse(s);
+    EXPECT_TRUE(p.blocks.empty());
+    ASSERT_EQ(p.math.size(), 1u);  // Only the inline formula
+    EXPECT_EQ(sub(s, p.math[0].body), "x");
+    // Something after the closing $$: not a block
+    EXPECT_TRUE(parse("$$\na\n$$ b").blocks.empty());
 }

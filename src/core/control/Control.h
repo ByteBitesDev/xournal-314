@@ -150,6 +150,8 @@ public:
     void showSettings();
     /// Publishes the Markdown settings to the renderer and re-renders the texts
     void applyMarkdownSettings();
+    /// Re-lays out and re-renders all the texts (e.g. after LaTeX formulas were compiled)
+    void relayoutTexts();
 
     // Menu Help
     void showAbout();

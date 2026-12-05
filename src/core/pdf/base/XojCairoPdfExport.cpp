@@ -15,6 +15,7 @@
 #include "model/Document.h"                 // for Document
 #include "model/Layer.h"                    // for Layer
 #include "model/LinkDestination.h"          // for LinkDestination, XojLinkDest
+#include "model/MathRenderer.h"             // for prefetch
 #include "model/PageRef.h"                  // for PageRef
 #include "model/PageType.h"                 // for PageType
 #include "model/XojPage.h"                  // for XojPage
@@ -199,6 +200,8 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& r
         return false;
     }
 
+    xoj::markdown::math::prefetch(*doc);  // No formula is exported as source because it is still compiling
+
     // Only export the outline if we are exporting the entire document. otherwise, links may point to page numbers
     // greater than the total number of pages, leading to corrupt pdf files
     bool outline = range.size() == 1 && range.front().first == 0 && range.front().last >= doc->getPageCount() - 1;
@@ -244,6 +247,7 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, bool progressiveMode) ->
         lastError = _("No pages to export!");
         return false;
     }
+    xoj::markdown::math::prefetch(*doc);  // No formula is exported as source because it is still compiling
 
     if (!startPdf(file, /* exportOutline */ true)) {
         this->lastError = _("Failed to initialize PDF Cairo surface");

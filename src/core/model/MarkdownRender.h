@@ -51,6 +51,9 @@ struct Style {
     std::string codeScheme = "classic";  ///< GtkSourceView style scheme
     std::string defaultCodeLanguage = "python";
     bool showCodeLanguageLabel = true;
+    bool mathEnabled = true;   ///< Render $LaTeX$ math (with pdflatex)
+    int mathScale = 100;       ///< Size of the formulas relative to the text, in percent
+    std::string mathPreamble;  ///< Added to the LaTeX preamble of the formulas (packages, commands...)
     std::map<std::string, std::string> shortcuts = defaultShortcuts();  ///< action id -> accelerator ("" = none)
 
     bool operator==(const Style& o) const = default;

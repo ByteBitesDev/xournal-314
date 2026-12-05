@@ -18,7 +18,7 @@ bool isWordChar(char c) {
     auto u = static_cast<unsigned char>(c);
     return u >= 0x80 || std::isalnum(u) != 0;
 }
-bool isEscapable(char c) { return c != '\0' && std::strchr("\\`*_~=[]()#+-.!>|", c) != nullptr; }
+bool isEscapable(char c) { return c != '\0' && std::strchr("\\`*_~=[]()#+-.!>|$", c) != nullptr; }
 bool startsWith(std::string_view s, size_t i, std::string_view prefix) { return s.substr(i, prefix.size()) == prefix; }
 
 /// Length of the run of character c starting at i
@@ -65,11 +65,46 @@ public:
             out.links.push_back({start, end, std::move(url)});
         }
     }
+    void math(size_t start, size_t end, Range body, bool display, int block = -1) {
+        out.math.push_back({start, end, body, display, block});
+    }
 
 private:
     const char* base;
     Parsed& out;
 };
+
+/**
+ * For a '$' at i: index of the delimiter closing the math span opened there, or npos. `len` is set to the length of
+ * the delimiters (2 for $$display$$, 1 for $inline$). Inline math follows Pandoc: no space after the opening $, no
+ * space before the closing $ and no digit after it (so "$5 and $6" is not math).
+ */
+size_t findMathCloser(std::string_view s, size_t i, size_t& len) {
+    len = startsWith(s, i, "$$") ? 2 : 1;
+    const size_t bodyStart = i + len;
+    if (bodyStart >= s.size() || (len == 1 && isSpace(s[bodyStart]))) {
+        return npos;
+    }
+    for (size_t k = bodyStart; k < s.size(); k++) {
+        if (s[k] == '\\') {
+            k++;
+            continue;
+        }
+        if (s[k] != '$') {
+            continue;
+        }
+        if (len == 2) {
+            if (k + 1 < s.size() && s[k + 1] == '$') {
+                return trim(s.substr(bodyStart, k - bodyStart)).empty() ? npos : k;
+            }
+            continue;  // A single $ inside display math
+        }
+        if (k > bodyStart && !isSpace(s[k - 1]) && (k + 1 >= s.size() || !isDigit(s[k + 1]))) {
+            return k;
+        }
+    }
+    return npos;
+}
 
 /**
  * Find the closing delimiter (made of `len` times `c`) for an opener ending at `from`.
@@ -86,6 +121,14 @@ size_t findCloser(std::string_view s, size_t from, char c, size_t len) {
             size_t close = s.find('`', k + 1);
             if (close != npos) {
                 k = close + 1;
+                continue;
+            }
+        }
+        if (s[k] == '$') {  // Skip math
+            size_t mathLen = 0;
+            size_t close = findMathCloser(s, k, mathLen);
+            if (close != npos) {
+                k = close + mathLen;
                 continue;
             }
         }
@@ -241,6 +284,19 @@ void parseInline(std::string_view s, uint32_t flags, Inline& b) {
                 b.syntax(s.substr(close, 1), code);
                 textStart = next = close + 1;
             }
+        } else if (c == '$') {
+            size_t len = 0;
+            size_t close = findMathCloser(s, i, len);
+            if (close != npos) {
+                b.content(s.substr(textStart, i - textStart), flags);
+                auto m = flags | MATH;
+                b.syntax(s.substr(i, len), m);
+                b.content(s.substr(i + len, close - i - len), m);
+                b.syntax(s.substr(close, len), m);
+                const size_t base = b.pos(s);
+                b.math(base + i, base + close + len, {base + i + len, base + close}, len == 2);
+                textStart = next = close + len;
+            }
         } else if (c == '*' || c == '_' || c == '~' || c == '=') {
             next = tryEmphasis(s, i, flags, b, textStart);
         } else if (c == '[' && !(flags & LINK)) {
@@ -251,7 +307,7 @@ void parseInline(std::string_view s, uint32_t flags, Inline& b) {
 
         if (next != npos) {
             i = next;
-        } else if (c == '*' || c == '_' || c == '~' || c == '=') {
+        } else if (c == '*' || c == '_' || c == '~' || c == '=' || c == '$') {
             i += runLength(s, i, c);  // An unmatched delimiter run is literal text
         } else {
             i++;
@@ -286,6 +342,30 @@ bool isClosingFence(std::string_view rest, char c, size_t len) {
     return n >= len && trim(rest.substr(n)).empty();
 }
 
+/**
+ * For a "$$" at `open` (at the start of a line): index of the "$$" closing a math block, or npos if there is none or if
+ * something follows it on its line.
+ */
+size_t findMathBlockCloser(std::string_view raw, size_t open) {
+    size_t k = open + 2;
+    while (k + 1 < raw.size()) {
+        if (raw[k] == '\\') {
+            k += 2;
+            continue;
+        }
+        if (raw[k] == '$' && raw[k + 1] == '$') {
+            break;
+        }
+        k++;
+    }
+    if (k + 1 >= raw.size() || trim(raw.substr(open + 2, k - open - 2)).empty()) {
+        return npos;
+    }
+    size_t lineEnd = raw.find('\n', k);
+    std::string_view after = raw.substr(k + 2, lineEnd == npos ? npos : lineEnd - k - 2);
+    return trim(after).empty() ? k : npos;
+}
+
 std::string toLower(std::string_view s) {
     std::string r(s);
     for (auto& ch: r) {
@@ -306,6 +386,8 @@ Parsed parse(std::string_view raw) {
     char fenceChar = 0;
     size_t fenceLen = 0;
     int callout = -1;  ///< Index of the open callout
+    int mathBlock = -1;      ///< Index of the open math block
+    size_t mathClose = npos;  ///< Offset of the "$$" closing the open math block
 
     size_t lineStart = 0;
     while (true) {
@@ -325,7 +407,49 @@ Parsed parse(std::string_view raw) {
         }
         std::string_view rest = line.substr(indent);
 
-        if (codeBlock >= 0) {
+        const size_t mathCloser = (mathBlock < 0 && codeBlock < 0 && startsWith(rest, 0, "$$"))
+                                          ? findMathBlockCloser(raw, b.pos(rest))
+                                          : npos;
+
+        if (mathBlock >= 0) {
+            auto& blk = out.blocks[static_cast<size_t>(mathBlock)];
+            li.block = mathBlock;
+            li.kind = LineKind::MATH;
+            blk.lastLine = lineIndex;
+            if (mathClose < li.range.end) {
+                b.content(raw.substr(li.range.start, mathClose - li.range.start), MATH);
+                b.syntax(raw.substr(mathClose, 2), MATH);
+                li.content = Range{li.range.start, mathClose};
+                li.marker = Range{mathClose, mathClose + 2};
+                blk.closed = true;
+                mathBlock = -1;
+                mathClose = npos;
+            } else {
+                b.content(line, MATH);
+                li.content = li.range;
+            }
+        } else if (mathCloser != npos) {
+            callout = -1;
+            const size_t open = b.pos(rest);
+            li.kind = LineKind::MATH;
+            li.marker = Range{open, open + 2};
+            const int idx = static_cast<int>(out.blocks.size());
+            li.block = idx;
+            out.blocks.push_back({Block::Type::MATH, lineIndex, lineIndex, {}, false});
+            b.math(open, mathCloser + 2, {open + 2, mathCloser}, true, idx);
+            b.syntax(rest.substr(0, 2), MATH);
+            if (mathCloser < li.range.end) {  // $$...$$ on one line
+                b.content(raw.substr(open + 2, mathCloser - open - 2), MATH);
+                b.syntax(raw.substr(mathCloser, 2), MATH);
+                li.content = Range{open + 2, mathCloser};
+                out.blocks.back().closed = true;
+            } else {
+                b.content(rest.substr(2), MATH);
+                li.content = Range{open + 2, li.range.end};
+                mathBlock = idx;
+                mathClose = mathCloser;
+            }
+        } else if (codeBlock >= 0) {
             auto& blk = out.blocks[static_cast<size_t>(codeBlock)];
             li.block = codeBlock;
             blk.lastLine = lineIndex;
@@ -425,7 +549,7 @@ Parsed parse(std::string_view raw) {
         }
 
         if (li.kind != LineKind::CODE && li.kind != LineKind::FENCE_OPEN && li.kind != LineKind::FENCE_CLOSE &&
-            li.kind != LineKind::RULE && !li.content.empty()) {
+            li.kind != LineKind::RULE && li.kind != LineKind::MATH && !li.content.empty()) {
             parseInline(raw.substr(li.content.start, li.content.end - li.content.start), 0, b);
         }
         out.lines.push_back(li);
