@@ -275,7 +275,8 @@ void ToolbarAdapter::toolbarDragDataReceivedCb(GtkToolbar* toolbar, GdkDragConte
         auto recolor = r.recolorizeMainView ? std::make_optional(r.recolor) : std::nullopt;
 
         auto namedColor = adapter->palette.getColorAt(d->paletteColorIndex);
-        auto item = std::make_unique<ColorToolItem>(namedColor, recolor);
+        auto item = std::make_unique<ColorToolItem>(namedColor, recolor,
+                                                    adapter->window->getToolMenuHandler()->getColorRack());
 
         auto it = item->createToolItem(horizontal);
 

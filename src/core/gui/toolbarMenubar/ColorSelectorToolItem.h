@@ -20,10 +20,12 @@
 #include "AbstractToolItem.h"  // for AbstractToolItem
 
 class ActionDatabase;
+class ColorRack;
 
+/// The last button of the colour rack: opens a popover with a colour wheel
 class ColorSelectorToolItem: public AbstractToolItem {
 public:
-    ColorSelectorToolItem(ActionDatabase& db);
+    ColorSelectorToolItem(ActionDatabase& db, ColorRack& rack);
     ColorSelectorToolItem(ColorSelectorToolItem const&) = delete;
     ColorSelectorToolItem(ColorSelectorToolItem&&) noexcept = delete;
     auto operator=(ColorSelectorToolItem const&) -> ColorSelectorToolItem& = delete;
@@ -37,5 +39,9 @@ public:
     xoj::util::WidgetSPtr createItem(bool horizontal) override;
 
 private:
-    ActionRef gAction;  ///< Corresponds to Action::TOOL_COLOR
+    void showWheelPopover(GtkWidget* btn);
+
+    ActionRef gAction;        ///< Corresponds to Action::TOOL_COLOR
+    ActionRef selectAction;   ///< Corresponds to Action::SELECT_COLOR (its "enabled" state drives the sensitivity)
+    ColorRack& rack;
 };

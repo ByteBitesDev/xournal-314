@@ -41,6 +41,7 @@ class ZoomControl;
 class Control;
 class PageBackgroundChangeController;
 class ColorToolItem;
+class ColorRack;
 struct ToolbarButtonEntry;
 struct ToolbarPlaceholderEntry;
 class PageTypeSelectionPopover;
@@ -101,6 +102,9 @@ public:
 
     Control* getControl();
 
+    /// Editing of the colour rack (right-click menu, colour wheel popover)
+    ColorRack* getColorRack() const;
+
     void hideAudioMenuItems();
 
     std::string iconName(const char* icon);
@@ -139,4 +143,6 @@ private:
     std::unique_ptr<StylePopoverFactory> eraserTypePopover;
 
     xoj::util::GObjectSPtr<GSimpleAction> gAction;
+
+    std::unique_ptr<ColorRack> colorRack;
 };

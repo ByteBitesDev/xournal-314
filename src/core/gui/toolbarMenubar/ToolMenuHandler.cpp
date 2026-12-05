@@ -28,6 +28,7 @@
 #include "util/i18n.h"  // for _
 
 #include "AbstractToolItem.h"            // for AbstractToolItem
+#include "ColorRack.h"                   // for ColorRack
 #include "ColorSelectorToolItem.h"       // for ColorSelectorToolItem
 #include "ColorToolItem.h"               // for ColorToolItem
 #include "DrawingTypeComboToolButton.h"  // for DrawingTypeComboToolButton
@@ -61,7 +62,8 @@ ToolMenuHandler::ToolMenuHandler(Control* control, GladeGui* gui):
         pageBackgroundChangeController(control->getPageBackgroundChangeController()),
         iconNameHelper(control->getSettings()),
         pageTypeSelectionPopup(std::make_unique<PageTypeSelectionPopover>(control, control->getSettings(),
-                                                                          GTK_APPLICATION_WINDOW(parent))) {}
+                                                                          GTK_APPLICATION_WINDOW(parent))),
+        colorRack(std::make_unique<ColorRack>(control)) {}
 
 void ToolMenuHandler::populate(const GladeSearchpath* gladeSearchPath) {
     initToolItems();
@@ -105,8 +107,47 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
     const auto& recolorParams = control->getSettings()->getRecolorParameters();
     auto recolor = recolorParams.recolorizeMainView ? std::make_optional(recolorParams.recolor) : std::nullopt;
 
+    /// Parses "COLOR(N)" into N
+    auto parseColorIndex = [](const std::string& name) -> std::optional<size_t> {
+        if (!StringUtils::startsWith(name, "COLOR(") || !StringUtils::endsWith(name, ")")) {
+            return std::nullopt;
+        }
+        std::string arg = name.substr(6, name.length() - 7);
+        size_t paletteIndex{};
+        std::istringstream colorStream(arg);
+        colorStream >> paletteIndex;
+        if (!colorStream.eof() || colorStream.fail()) {
+            g_warning("Toolbar:COLOR(N) has wrong format: %s", arg.c_str());
+            return std::nullopt;
+        }
+        return paletteIndex;
+    };
+
+    auto insertColor = [&](size_t paletteIndex, int dataItemId) {
+        count++;
+        const NamedColor& namedColor = palette.getColorAt(paletteIndex);
+        auto& item = this->toolbarColorItems.emplace_back(
+                std::make_unique<ColorToolItem>(namedColor, recolor, colorRack.get()));
+
+        auto it = item->createToolItem(horizontal);
+        gtk_toolbar_insert(GTK_TOOLBAR(toolbar), GTK_TOOL_ITEM(it.get()), -1);
+
+        ToolitemDragDrop::attachMetadataColor(it.get(), dataItemId, paletteIndex, item.get());
+    };
+
     for (const ToolbarEntry& e: d->contents) {
         if (e.getName() == toolbarName) {
+            // The rack follows the palette: colours beyond the toolbar's last COLOR(N) are appended after it, and
+            // COLOR(N) entries the palette does not have (anymore) are skipped.
+            std::optional<size_t> lastRackIndex;
+            for (const ToolbarItem& dataItem: e.getItems()) {
+                auto idx = parseColorIndex(dataItem.getName());
+                if (idx && *idx < palette.size() && (!lastRackIndex || *idx > *lastRackIndex)) {
+                    lastRackIndex = idx;
+                }
+            }
+            bool extraColorsInserted = false;
+
             for (const ToolbarItem& dataItem: e.getItems()) {
                 std::string name = dataItem.getName();
 
@@ -117,26 +158,18 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
                 }
 
                 if (StringUtils::startsWith(name, "COLOR(") && StringUtils::endsWith(name, ")")) {
-                    std::string arg = name.substr(6, name.length() - 7);
-
-                    size_t paletteIndex{};
-                    std::istringstream colorStream(arg);
-                    colorStream >> paletteIndex;
-                    if (!colorStream.eof() || colorStream.fail()) {
-                        g_warning("Toolbar:COLOR(N) has wrong format: %s", arg.c_str());
+                    auto paletteIndex = parseColorIndex(name);
+                    if (!paletteIndex || *paletteIndex >= palette.size()) {
                         continue;
                     }
+                    insertColor(*paletteIndex, dataItem.getId());
 
-                    count++;
-                    const NamedColor& namedColor = palette.getColorAt(paletteIndex);
-                    auto& item =
-                            this->toolbarColorItems.emplace_back(std::make_unique<ColorToolItem>(namedColor, recolor));
-
-                    auto it = item->createToolItem(horizontal);
-                    gtk_toolbar_insert(GTK_TOOLBAR(toolbar), GTK_TOOL_ITEM(it.get()), -1);
-
-                    ToolitemDragDrop::attachMetadataColor(it.get(), dataItem.getId(), paletteIndex, item.get());
-
+                    if (paletteIndex == lastRackIndex && !extraColorsInserted) {
+                        extraColorsInserted = true;
+                        for (size_t i = *paletteIndex + 1; i < palette.size(); i++) {
+                            insertColor(i, -1);
+                        }
+                    }
                     continue;
                 }
 
@@ -484,7 +517,7 @@ void ToolMenuHandler::initToolItems() {
      * Color item - not in the menu
      * aka. COLOR_SELECT
      */
-    emplaceItem<ColorSelectorToolItem>(*control->getActionDatabase());
+    emplaceItem<ColorSelectorToolItem>(*control->getActionDatabase(), *colorRack);
 
     bool hideAudio = !this->control->getAudioController();
     emplaceItem<ToolSelectCombocontrol>("SELECT", this->iconNameHelper, *this->control->getActionDatabase(), hideAudio);
@@ -528,6 +561,8 @@ auto ToolMenuHandler::getControl() -> Control* { return this->control; }
 auto ToolMenuHandler::getToolItems() const -> const std::vector<std::unique_ptr<AbstractToolItem>>& {
     return this->toolItems;
 }
+
+auto ToolMenuHandler::getColorRack() const -> ColorRack* { return colorRack.get(); }
 
 auto ToolMenuHandler::getColorToolItems() const -> const std::vector<std::unique_ptr<ColorToolItem>>& {
     return this->toolbarColorItems;

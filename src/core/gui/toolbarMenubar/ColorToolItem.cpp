@@ -3,14 +3,16 @@
 #include <utility>  // for move
 
 #include "enums/Action.enum.h"                  // for Action
+#include "gui/toolbarMenubar/ColorRack.h"         // for ColorRack
 #include "gui/toolbarMenubar/icon/ColorIcon.h"  // for ColorIcon
 #include "util/GtkUtil.h"                       // for setToggleButtonUnreleasable
 #include "util/gtk4_helper.h"                   // for gtk_button_set_child
 
-ColorToolItem::ColorToolItem(NamedColor namedColor, const std::optional<Recolor>& recolor):
+ColorToolItem::ColorToolItem(NamedColor namedColor, const std::optional<Recolor>& recolor, ColorRack* rack):
         AbstractToolItem(std::string("COLOR(") + std::to_string(namedColor.getIndex()) + ")", Category::COLORS),
         namedColor(std::move(namedColor)),
-        target(xoj::util::makeGVariantSPtr(this->namedColor.getColor())) {
+        target(xoj::util::makeGVariantSPtr(this->namedColor.getColor())),
+        rack(rack) {
     if (recolor) {
         secondaryColor = std::make_optional(recolor->convertColor(namedColor.getColor()));
     } else {
@@ -32,6 +34,25 @@ auto ColorToolItem::createItem(bool) -> xoj::util::WidgetSPtr {
 
     gtk_widget_set_tooltip_text(btn, this->namedColor.getName().c_str());
     gtk_button_set_child(GTK_BUTTON(btn), getNewToolIcon());
+
+    if (rack) {
+        // Right-click: edit the rack. The data is copied, since the widget may outlive this item.
+        struct RackSlot {
+            ColorRack* rack;
+            size_t index;
+        };
+        g_signal_connect_data(btn, "button-press-event",
+                              G_CALLBACK(+[](GtkWidget*, GdkEventButton* ev, gpointer d) -> gboolean {
+                                  if (ev->type != GDK_BUTTON_PRESS || ev->button != GDK_BUTTON_SECONDARY) {
+                                      return false;
+                                  }
+                                  auto* slot = static_cast<RackSlot*>(d);
+                                  slot->rack->showContextMenu(slot->index, ev);
+                                  return true;
+                              }),
+                              new RackSlot{rack, namedColor.getIndex()},
+                              +[](gpointer d, GClosure*) { delete static_cast<RackSlot*>(d); }, GConnectFlags(0));
+    }
 
 
     // For the sake of deprecated GtkToolbar, wrap the button in a GtkToolItem
