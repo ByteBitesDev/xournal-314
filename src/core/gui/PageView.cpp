@@ -21,6 +21,7 @@
 #include "control/Control.h"                        // for Control
 #include "control/LatexController.h"                // for LatexController
 #include "control/ScrollHandler.h"                  // for ScrollHandler
+#include "control/actions/ActionDatabase.h"         // for ActionDatabase
 #include "control/SearchControl.h"                  // for SearchControl
 #include "control/Tool.h"                           // for Tool
 #include "control/ToolEnums.h"                      // for DRAWING_TYPE_SPLINE
@@ -414,6 +415,15 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
         }
     } else if (h->getToolType() == TOOL_TEXT) {
         startText(x, y);
+        if (pos.isControlDown() && this->textEditor) {
+            // Ctrl+drag: size the text by dragging (on existing text: rescale it, elsewhere: size the new text)
+            constexpr double SCALE_DRAG_THRESHOLD_PX = 4.0;
+            bool onText = !this->textEditor->bufferEmpty() && this->textEditor->isEventInEditor(x, y);
+            this->textEditor->beginScaleDrag(x, y,
+                                             onText ? TextEditor::ScaleDragMode::RESCALE :
+                                                      TextEditor::ScaleDragMode::NEW_TEXT,
+                                             SCALE_DRAG_THRESHOLD_PX / zoom);
+        }
     } else if (h->getToolType() == TOOL_LATEX) {
         /* The latex dialog will be opened only at the onButtonReleaseEvent. */
         this->inLatex = true;
@@ -569,7 +579,11 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
         XournalppCursor* cursor = getXournal()->getCursor();
         cursor->setInvisible(false);
 
-        this->textEditor->mouseMoved(x, y);
+        if (this->textEditor->isScaleDragging()) {
+            this->textEditor->updateScaleDrag(x, y);
+        } else {
+            this->textEditor->mouseMoved(x, y);
+        }
     } else if (this->laserPointer && this->laserPointer->onMotionNotifyEvent(pos, zoom)) {
         // used this event
     } else if (h->getToolType() == TOOL_ERASER && h->getEraserType() != ERASER_TYPE_WHITEOUT && this->inEraser) {
@@ -783,7 +797,14 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         }
         this->selector.reset();
     } else if (this->textEditor) {
-        this->textEditor->mouseReleased();
+        if (this->textEditor->isScaleDragging()) {
+            if (auto font = this->textEditor->endScaleDrag(); font) {
+                // Make the dragged size the text tool's default (also updates the toolbar's font button)
+                control->getActionDatabase()->fireChangeActionState(Action::FONT, font->asString().c_str());
+            }
+        } else {
+            this->textEditor->mouseReleased();
+        }
     }
 
     if (this->imageSizeSelection) {

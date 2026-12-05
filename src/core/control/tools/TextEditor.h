@@ -11,13 +11,15 @@
 
 #pragma once
 
-#include <string>  // for string
+#include <optional>  // for optional
+#include <string>    // for string
 
 #include <gdk/gdk.h>      // for GdkEventKey
 #include <glib.h>         // for gint, gboolean, gchar
 #include <gtk/gtk.h>      // for GtkIMContext, GtkTextIter, GtkWidget
 #include <pango/pango.h>  // for PangoAttrList, PangoLayout
 
+#include "model/Font.h"  // for XojFont
 #include "model/OverlayBase.h"
 #include "model/PageRef.h"  // for PageRef
 #include "model/Text.h"
@@ -61,6 +63,19 @@ public:
     void mouseReleased();
 
     bool isEventInEditor(double x, double y) const;  ///< Coordinates are in Page coordinates
+
+    /**
+     * Affinity-style sizing by dragging (Ctrl+drag with the text tool).
+     * NEW_TEXT: the vertical extent of the drag sets the height of the (new) text box, i.e. its font size.
+     * RESCALE: the bottom edge of the existing text box follows the pointer; the top-left corner stays fixed.
+     * Coordinates are in Page coordinates. Motions smaller than minMove (in page units) are ignored.
+     */
+    enum class ScaleDragMode { NEW_TEXT, RESCALE };
+    void beginScaleDrag(double x, double y, ScaleDragMode mode, double minMove);
+    void updateScaleDrag(double x, double y);
+    /// Ends the drag. Returns the new font if the size was changed by the drag.
+    std::optional<XojFont> endScaleDrag();
+    bool isScaleDragging() const;
 
     /**
      * @brief Returns a pointer to the edited Text element.
@@ -207,6 +222,22 @@ private:
     std::unique_ptr<FlyingClickableIcon> extendIcon;
 
     double currentWrapWidth;  ///< Wrap width. May differ from textElement->getWrap() while resizing the text area
+
+    struct ScaleDrag {
+        ScaleDragMode mode;
+        double x0;
+        double y0;
+        double minMove;      ///< In page units
+        double startSize;    ///< Font size when the drag started
+        double startHeight;  ///< Text box height (in Text coordinates) when the drag started
+        double startWrap;    ///< Wrap width when the drag started
+        bool changed = false;
+    };
+    std::optional<ScaleDrag> scaleDrag;
+    /// True while a NEW_TEXT scale drag shows a ghost letter in the (empty) text box
+    bool showsSizePreview() const;
+    /// Re-sets the layout's text (e.g. to add/remove the size preview glyph)
+    void refreshLayoutText();
 
     /**
      * (The virtual cursor is used when moving the cursor vertically (e.g. pressing up arrow), to get a good "vertical

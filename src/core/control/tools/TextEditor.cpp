@@ -1,6 +1,8 @@
 #include "TextEditor.h"
 
-#include <cstring>  // for strcmp, size_t
+#include <algorithm>  // for clamp, min
+#include <cmath>      // for abs
+#include <cstring>    // for strcmp, size_t
 #include <memory>   // for allocator, make_unique, __shared_p...
 #include <string>   // for std::string()
 #include <utility>  // for move
@@ -726,6 +728,84 @@ void TextEditor::mouseMoved(double x, double y) {
 
 void TextEditor::mouseReleased() { this->mouseDown = false; }
 
+namespace {
+constexpr double SCALE_DRAG_MIN_FONT_SIZE = 2.0;
+constexpr double SCALE_DRAG_MAX_FONT_SIZE = 500.0;
+}  // namespace
+
+void TextEditor::beginScaleDrag(double x, double y, ScaleDragMode mode, double minMove) {
+    updateBoxes();
+    double height = this->boxes.theoreticalSize.height;
+    double size = this->textElement->getFont().getSize();
+    if (height <= 0 || size <= 0) {
+        return;
+    }
+    this->scaleDrag = ScaleDrag{mode, x, y, minMove, size, height, this->currentWrapWidth};
+}
+
+void TextEditor::updateScaleDrag(double x, double y) {
+    if (!this->scaleDrag) {
+        return;
+    }
+    auto& d = *this->scaleDrag;
+    if (!d.changed && std::abs(y - d.y0) < d.minMove) {
+        return;  // Not a drag (yet)
+    }
+
+    double size = 0;
+    if (d.mode == ScaleDragMode::NEW_TEXT) {
+        // The box spans the dragged height: font size = drag height * (font size / line height)
+        size = std::abs(y - d.y0) * d.startSize / d.startHeight;
+        size = std::clamp(size, SCALE_DRAG_MIN_FONT_SIZE, SCALE_DRAG_MAX_FONT_SIZE);
+        this->textElement->setTransformation(xoj::util::Matrix::TRANSLATION(d.x0, std::min(d.y0, y)));
+    } else {
+        // Displacement in Text coordinates, so that scaled or rotated texts behave as expected
+        auto dLocal = this->textElement->getTransformation().inverse().applyToVector({x - d.x0, y - d.y0});
+        double factor = (d.startHeight + dLocal.y) / d.startHeight;
+        size = std::clamp(d.startSize * factor, SCALE_DRAG_MIN_FONT_SIZE, SCALE_DRAG_MAX_FONT_SIZE);
+        if (d.startWrap != Text::NO_WRAP) {
+            this->currentWrapWidth = d.startWrap * size / d.startSize;
+            this->textElement->setWrap(this->currentWrapWidth);
+            pango_layout_set_width(this->layout.get(), round_cast<int>(this->currentWrapWidth * PANGO_SCALE));
+        }
+    }
+
+    size = std::round(size * 10.0) / 10.0;  // Keep the size readable in the font button
+    this->textElement->getFont().setSize(size);
+    if (!d.changed) {
+        d.changed = true;
+        refreshLayoutText();  // Shows the size preview glyph, if applicable
+    }
+    afterFontChange();
+}
+
+auto TextEditor::endScaleDrag() -> std::optional<XojFont> {
+    mouseReleased();
+    bool hadPreview = showsSizePreview();
+    bool changed = this->scaleDrag && this->scaleDrag->changed;
+    this->scaleDrag.reset();
+    if (hadPreview) {
+        refreshLayoutText();  // Removes the size preview glyph
+        repaintEditor();
+    }
+    if (changed) {
+        return this->textElement->getFont();
+    }
+    return std::nullopt;
+}
+
+auto TextEditor::isScaleDragging() const -> bool { return this->scaleDrag.has_value(); }
+
+auto TextEditor::showsSizePreview() const -> bool {
+    return this->scaleDrag && this->scaleDrag->mode == ScaleDragMode::NEW_TEXT && this->scaleDrag->changed &&
+           !this->preeditString && bufferEmpty();
+}
+
+void TextEditor::refreshLayoutText() {
+    getUpToDateLayout();  // Apply any pending update first
+    setTextToPangoLayout(this->layout.get());
+}
+
 bool TextEditor::isEventInEditor(double x, double y) const {
     return this->boxes.effectiveBounds.contains(this->textElement->getTransformation().inverse() *
                                                 xoj::util::Point<double>(x, y));
@@ -1059,6 +1139,14 @@ void TextEditor::setTextToPangoLayout(PangoLayout* pl) const {
         pango_layout_set_attributes(pl, attrlist.get());
 
         pango_layout_set_text(pl, txt.c_str(), static_cast<int>(txt.length()));
+    } else if (showsSizePreview()) {
+        // Ghost letter showing how big the new text will be while its size is being dragged
+        constexpr std::string_view PREVIEW_TEXT = "A";
+        constexpr guint16 PREVIEW_ALPHA = 0x5000;  // ~30% opacity
+        xoj::util::PangoAttrListSPtr attrlist(pango_attr_list_new(), xoj::util::adopt);
+        pango_attr_list_insert(attrlist.get(), pango_attr_foreground_alpha_new(PREVIEW_ALPHA));
+        pango_layout_set_attributes(pl, attrlist.get());
+        pango_layout_set_text(pl, PREVIEW_TEXT.data(), static_cast<int>(PREVIEW_TEXT.size()));
     } else {
         setSelectionAttributesToPangoLayout(pl);
         pango_layout_set_text(pl, cloneToCString(this->buffer.get()).get(), -1);
