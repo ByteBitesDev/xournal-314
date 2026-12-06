@@ -30,6 +30,7 @@ extern "C" {
 #include <lualib.h>   // for luaL_openlibs
 }
 
+#include "PluginIpcServer.h"     // for PluginIpcServer
 #include "luapi_application.h"  // for luaopen_app
 
 /*
@@ -373,6 +374,36 @@ auto Plugin::callFunction(const std::string& fnc, const char* s) -> bool {
 
     return true;
 }
+
+auto Plugin::callFunctionWithStringResult(const std::string& fnc, const std::string& arg, std::string& error)
+        -> std::optional<std::string> {
+    lua_State* L = lua.get();
+    if (!L) {
+        error = "plugin not loaded";
+        return std::nullopt;
+    }
+    int top = lua_gettop(L);
+    lua_getglobal(L, fnc.c_str());
+    lua_pushlstring(L, arg.data(), arg.size());
+
+    std::optional<std::string> result;
+    if (lua_pcall(L, 1, 1, 0) != LUA_OK) {
+        const char* msg = lua_tostring(L, -1);
+        error = msg ? msg : "unknown error";
+        g_warning("Error in Plugin: \"%s\", error: \"%s\"", name.c_str(), error.c_str());
+    } else if (size_t len = 0; const char* s = lua_tolstring(L, -1, &len)) {
+        result.emplace(s, len);
+    } else {
+        error = "callback did not return a string";
+    }
+    lua_settop(L, top);
+    return result;
+}
+
+Plugin::~Plugin() = default;
+
+auto Plugin::getIpcServer() const -> PluginIpcServer* { return ipcServer.get(); }
+void Plugin::setIpcServer(std::unique_ptr<PluginIpcServer> server) { ipcServer = std::move(server); }
 
 auto Plugin::getName() const -> std::string const& { return name; }
 auto Plugin::getDescription() const -> std::string const& { return description; }

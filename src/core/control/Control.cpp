@@ -78,9 +78,12 @@
 #include "model/Element.h"                                       // for Element
 #include "model/Font.h"                                          // for XojFont
 #include "model/Image.h"                                         // for Image
+#include "control/video/VideoEngine.h"  // for available, extractFrame
+#include "control/tools/ImageHandler.h"  // for ImageHandler
 #include "model/Layer.h"                                         // for Layer
 #include "model/LineStyle.h"                                     // for Line...
 #include "model/MathRenderer.h"                                  // for setOnReady
+#include "model/MediaRenderer.h"                                 // for setOnReady, setDocumentDirectory
 #include "model/Link.h"                                          // for Link
 #include "model/PageType.h"                                      // for Page...
 #include "model/Setsquare.h"                                     // for Sets...
@@ -148,6 +151,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
     this->loadPaletteFromSettings();
     xoj::markdown::setStyle(std::make_shared<const xoj::markdown::Style>(this->settings->markdownSettings));
     xoj::markdown::math::setOnReady([this]() { this->relayoutTexts(); });
+    xoj::markdown::media::setOnReady([this]() { this->relayoutTexts(); });
 
     this->pageTypes = new PageTypeHandler(gladeSearchPath);
 
@@ -183,6 +187,7 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath): gtkApp
 
 Control::~Control() {
     xoj::markdown::math::shutdown();
+    xoj::markdown::media::shutdown();
     g_source_remove(this->changeTimout);
     this->enableAutosave(false);
 
@@ -621,6 +626,66 @@ void Control::showShortcutsDialog() {
 }
 
 auto Control::getShortcutManager() const -> ShortcutManager* { return shortcutManager.get(); }
+
+void Control::insertVideo() {
+    if (!xoj::video::available()) {
+        XojMsgBox::showErrorToUser(getGtkWindow(),
+                                   _("Video support is not available: this build has no GStreamer, or GStreamer could "
+                                     "not be initialised."));
+        return;
+    }
+    xoj::OpenDlg::showOpenVideoDialog(getGtkWindow(), settings, [this](fs::path path) { insertVideoFile(path); });
+}
+
+bool Control::insertVideoFile(const fs::path& path, XojPageView* view, std::optional<std::pair<double, double>> center) {
+    std::string error;
+    auto frame = xoj::video::extractFrame(path, 0.5, error);
+    if (!frame) {
+        XojMsgBox::showErrorToUser(getGtkWindow(),
+                                   FS(_F("Could not read the video \"{1}\":\n{2}") % path.u8string() % error));
+        return false;
+    }
+    auto img = std::make_unique<Image>();
+    img->setImage(xoj::video::encodePng(frame->surface.get()));
+    if (auto err = img->renderBuffer(); err) {
+        XojMsgBox::showErrorToUser(getGtkWindow(), *err);
+        return false;
+    }
+    img->setVideoPath(fs::absolute(path));
+
+    if (!view && win) {
+        view = win->getXournal()->getViewFor(getCurrentPageNo());
+    }
+    PageRef page = view ? view->getPage() : getCurrentPage();
+    if (!page) {
+        return false;
+    }
+    if (page != getCurrentPage()) {
+        firePageSelected(page);  // The floating selection is created on the current page
+    }
+    auto [w, h] = img->getNaturalSize();
+    if (w <= 0 || h <= 0) {
+        return false;
+    }
+    // At most 60% of the page width, centered on `center` or in the visible part of the page
+    const double scale = std::min(1.0, 0.6 * page->getWidth() / w);
+    double cx = page->getWidth() / 2;
+    double cy = page->getHeight() / 3;
+    if (center) {
+        std::tie(cx, cy) = *center;
+    } else if (view) {
+        if (Range vis = view->getVisiblePart(); vis.isValid()) {
+            cx = (vis.minX + vis.maxX) / 2;
+            cy = (vis.minY + vis.maxY) / 2;
+        }
+    }
+    xoj::util::Rectangle<double> frameRect(cx - scale * w / 2, cy - scale * h / 2, scale * w, scale * h);
+    frameRect.x = std::clamp(frameRect.x, 0.0, std::max(0.0, page->getWidth() - frameRect.width));
+    frameRect.y = std::clamp(frameRect.y, 0.0, std::max(0.0, page->getHeight() - frameRect.height));
+    ImageHandler::automaticScaling(*img, frameRect, page);
+    ImageHandler::addImageToDocument(std::move(img), page, this, true);
+    return true;
+}
 
 void Control::customizeToolbars() {
     xoj_assert(this->win != nullptr);
@@ -2139,6 +2204,12 @@ void Control::updateWindowTitle() {
 
     this->doc->lock_shared();
     const fs::path& refPath = doc->getFilepath().empty() ? doc->getPdfFilepath() : doc->getFilepath();
+    // Relative video paths of Markdown texts are relative to the document
+    if (fs::path dir = refPath.empty() ? fs::path() : refPath.parent_path(); dir != this->mediaDirectory) {
+        this->mediaDirectory = dir;
+        xoj::markdown::media::setDocumentDirectory(dir);
+        Util::execInUiThread([this]() { this->relayoutTexts(); });
+    }
     if (refPath.empty()) {
         title = _("Unsaved Document");
     } else {

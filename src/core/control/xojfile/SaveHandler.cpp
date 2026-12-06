@@ -59,6 +59,8 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
 
     this->firstPdfPageVisited = false;
     this->attachBgId = 1;
+    this->targetDir = target.parent_path();
+    this->pathStorageMode = doc->getPathStorageMode();
 
     root.reset(new XmlNode(TAG_NAMES[TagType::XOURNAL]));
 
@@ -247,6 +249,10 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
             layer->addChild(image);
 
             visitImage(image, i);
+            if (const auto& video = i->getVideoPath(); video) {
+                image->setAttrib(xoj::xml_attrs::VIDEO_STR,
+                                 Util::normalizeAssetPath(*video, this->targetDir, this->pathStorageMode));
+            }
             if (isMatrixPositiveScaling(*i)) {
                 // Save as file version 4 for backward compatibility
                 Range r(i->getBoundingBox());

@@ -14,6 +14,7 @@
 #include <cstddef>  // for size_t
 #include <limits>   // for numeric_limits
 #include <memory>   // for unique_ptr
+#include <optional>  // for optional
 #include <unordered_map>
 
 #include "config-features.h"  // for ENABLE_PLUGINS
@@ -37,6 +38,7 @@ extern "C" {
 class Plugin;
 class Control;
 class ToolMenuHandler;
+class PluginIpcServer;
 
 struct MenuEntry final {
     MenuEntry() = default;
@@ -199,6 +201,19 @@ public:
     auto callFunction(const std::string& fnc, ptrdiff_t mode = std::numeric_limits<ptrdiff_t>::max()) -> bool;
     auto callFunction(const std::string& fnc, const char* s) -> bool;
 
+    /**
+     * Call a global Lua function with one string argument and return its string result.
+     * Errors are not shown in a message box: nullopt is returned and the message is stored in `error`.
+     */
+    auto callFunctionWithStringResult(const std::string& fnc, const std::string& arg, std::string& error)
+            -> std::optional<std::string>;
+
+    /// IPC server started by app.startIpcServer (nullptr if none)
+    auto getIpcServer() const -> PluginIpcServer*;
+    void setIpcServer(std::unique_ptr<PluginIpcServer> server);
+
+    ~Plugin();
+
 private:
     Control* control;                                      ///< The main controller
     std::unique_ptr<lua_State, LuaDeleter> lua{};          ///< Lua engine
@@ -218,6 +233,8 @@ private:
     bool defaultEnabled = false;  ///< The plugin is default enabled
     bool inInitUi = false;        ///< Flag to check if init ui is currently running
     bool valid = false;           ///< Flag if the plugin is valid / correct loaded
+
+    std::unique_ptr<PluginIpcServer> ipcServer;  ///< Localhost IPC server (see app.startIpcServer)
 
     static constexpr auto G_ACTION_NAME_PREFIX = "plugins.action-";
 };

@@ -76,6 +76,11 @@ void Settings::loadDefault() {
     this->maximized = false;
     this->showPairedPages = false;
     this->showPageShadow = true;
+    this->freshUi = true;
+    this->canvasBackdrop = true;
+    this->canvasBackdropOpacity = 12;
+    this->canvasBackdropImage.clear();
+    this->showWelcomeScreen = true;
     this->presentationMode = false;
 
     this->numColumns = 1;  // only one of these applies at a time
@@ -500,6 +505,17 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->showPairedPages = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("showPageShadow")) == 0) {
         this->showPageShadow = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("freshUi")) == 0) {
+        this->freshUi = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("canvasBackdrop")) == 0) {
+        this->canvasBackdrop = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("canvasBackdropOpacity")) == 0) {
+        this->canvasBackdropOpacity = std::clamp(
+                static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10)), 0, 100);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("canvasBackdropImage")) == 0) {
+        this->canvasBackdropImage = reinterpret_cast<const char*>(value);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("showWelcomeScreen")) == 0) {
+        this->showWelcomeScreen = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("numPairsOffset")) == 0) {
         this->numPairsOffset = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("presentationMode")) == 0) {
@@ -946,6 +962,16 @@ static void parseMarkdownSetting(MarkdownSettings& s, std::string_view key, cons
         s.mathScale = std::clamp(static_cast<int>(g_ascii_strtoll(value, nullptr, 10)), 25, 400);
     } else if (key == "mathPreamble") {
         s.mathPreamble = v;
+    } else if (key == "mediaEnabled") {
+        s.mediaEnabled = b;
+    } else if (key == "manimCommand") {
+        if (!v.empty()) {
+            s.manimCommand = v;
+        }
+    } else if (key == "manimQuality") {
+        if (v.size() == 1 && std::string_view("lmhpk").find(v[0]) != std::string_view::npos) {
+            s.manimQuality = v;
+        }
     } else if (key.substr(0, 9) == "shortcut.") {
         s.shortcuts[std::string(key.substr(9))] = v;
     }
@@ -1106,6 +1132,11 @@ void Settings::save() {
     SAVE_BOOL_PROP(viewFixedRows);
     SAVE_BOOL_PROP(showPairedPages);
     SAVE_BOOL_PROP(showPageShadow);
+    SAVE_BOOL_PROP(freshUi);
+    SAVE_BOOL_PROP(canvasBackdrop);
+    SAVE_INT_PROP(canvasBackdropOpacity);
+    SAVE_STRING_PROP(canvasBackdropImage);
+    SAVE_BOOL_PROP(showWelcomeScreen);
     SAVE_BOOL_PROP(layoutVertical);
     SAVE_BOOL_PROP(layoutRightToLeft);
     SAVE_BOOL_PROP(layoutBottomToTop);
@@ -1304,6 +1335,9 @@ void Settings::save() {
     SAVE_BOOL_PROP(markdownSettings.mathEnabled);
     SAVE_INT_PROP(markdownSettings.mathScale);
     SAVE_STRING_PROP(markdownSettings.mathPreamble);
+    SAVE_BOOL_PROP(markdownSettings.mediaEnabled);
+    SAVE_STRING_PROP(markdownSettings.manimCommand);
+    SAVE_STRING_PROP(markdownSettings.manimQuality);
     for (const auto& [id, accel]: markdownSettings.shortcuts) {
         std::string key = "markdownSettings.shortcut." + id;
         xmlNode = saveProperty(key.c_str(), accel.c_str(), root);
@@ -1900,6 +1934,57 @@ void Settings::setShowPageShadow(bool showPageShadow) {
 }
 
 auto Settings::isShowPageShadow() const -> bool { return this->showPageShadow; }
+
+void Settings::setFreshUi(bool enabled) {
+    if (this->freshUi == enabled) {
+        return;
+    }
+    this->freshUi = enabled;
+    save();
+}
+
+auto Settings::isFreshUi() const -> bool { return this->freshUi; }
+
+void Settings::setCanvasBackdrop(bool enabled) {
+    if (this->canvasBackdrop == enabled) {
+        return;
+    }
+    this->canvasBackdrop = enabled;
+    save();
+}
+
+auto Settings::isCanvasBackdrop() const -> bool { return this->canvasBackdrop; }
+
+void Settings::setCanvasBackdropOpacity(int percent) {
+    percent = std::clamp(percent, 0, 100);
+    if (this->canvasBackdropOpacity == percent) {
+        return;
+    }
+    this->canvasBackdropOpacity = percent;
+    save();
+}
+
+auto Settings::getCanvasBackdropOpacity() const -> int { return this->canvasBackdropOpacity; }
+
+void Settings::setCanvasBackdropImage(const std::string& path) {
+    if (this->canvasBackdropImage == path) {
+        return;
+    }
+    this->canvasBackdropImage = path;
+    save();
+}
+
+auto Settings::getCanvasBackdropImage() const -> const std::string& { return this->canvasBackdropImage; }
+
+void Settings::setShowWelcomeScreen(bool show) {
+    if (this->showWelcomeScreen == show) {
+        return;
+    }
+    this->showWelcomeScreen = show;
+    save();
+}
+
+auto Settings::isShowWelcomeScreen() const -> bool { return this->showWelcomeScreen; }
 
 void Settings::setPresentationMode(bool presentationMode) {
     if (this->presentationMode == presentationMode) {

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "xournalpp": {
+      "command": "node",
+      "args": ["mcp/xournalpp/server.mjs"]
+    }
+  }
+}

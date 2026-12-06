@@ -2,6 +2,7 @@
 
 #include <algorithm>  // for min
 #include <cctype>     // for isalnum, tolower
+#include <cstdlib>  // for strtod
 #include <cstring>  // for strchr
 #include <utility>  // for move
 
@@ -68,6 +69,7 @@ public:
     void math(size_t start, size_t end, Range body, bool display, int block = -1) {
         out.math.push_back({start, end, body, display, block});
     }
+    void embed(EmbedSpan e) { out.embeds.push_back(std::move(e)); }
 
 private:
     const char* base;
@@ -234,6 +236,47 @@ size_t tryLink(std::string_view s, size_t i, uint32_t flags, Inline& b, size_t& 
     return textStart;
 }
 
+/// Try to parse a video embed ![alt](path) at i (the '!'). Returns the index after it, or npos.
+size_t tryEmbed(std::string_view s, size_t i, uint32_t flags, Inline& b, size_t& textStart) {
+    if (i + 1 >= s.size() || s[i + 1] != '[') {
+        return npos;
+    }
+    size_t closeBracket = findClosingBracket(s, i + 1);
+    if (closeBracket == npos || closeBracket + 1 >= s.size() || s[closeBracket + 1] != '(') {
+        return npos;
+    }
+    size_t closeParen = s.find(')', closeBracket + 2);
+    if (closeParen == npos) {
+        return npos;
+    }
+    std::string_view path = trim(s.substr(closeBracket + 2, closeParen - closeBracket - 2));
+    if (path.size() >= 2 && path.front() == '<' && path.back() == '>') {
+        path = path.substr(1, path.size() - 2);  // ![](<path with spaces.mp4>)
+    }
+    if (path.empty() || !isVideoPath(path)) {
+        return npos;
+    }
+    EmbedSpan e;
+    e.path = std::string(path);
+    std::string_view alt = s.substr(i + 2, closeBracket - i - 2);
+    if (size_t bar = alt.rfind('|'); bar != npos) {
+        std::string size(trim(alt.substr(bar + 1)));
+        if (!size.empty() && isDigit(size[0])) {
+            e.width = std::strtod(size.c_str(), nullptr);  // "300" or "300x200" (the height follows the video)
+            alt = alt.substr(0, bar);
+        }
+    }
+    e.alt = std::string(trim(alt));
+
+    b.content(s.substr(textStart, i - textStart), flags);
+    b.content(s.substr(i, closeParen + 1 - i), flags | EMBED);
+    e.start = b.pos(s) + i;
+    e.end = b.pos(s) + closeParen + 1;
+    b.embed(std::move(e));
+    textStart = closeParen + 1;
+    return textStart;
+}
+
 /// Try to parse a bare URL at i. Returns the index after it, or npos.
 size_t tryAutolink(std::string_view s, size_t i, uint32_t flags, Inline& b, size_t& textStart) {
     if (i > 0 && isWordChar(s[i - 1])) {
@@ -299,6 +342,8 @@ void parseInline(std::string_view s, uint32_t flags, Inline& b) {
             }
         } else if (c == '*' || c == '_' || c == '~' || c == '=') {
             next = tryEmphasis(s, i, flags, b, textStart);
+        } else if (c == '!' && !(flags & LINK)) {
+            next = tryEmbed(s, i, flags, b, textStart);
         } else if (c == '[' && !(flags & LINK)) {
             next = tryLink(s, i, flags, b, textStart);
         } else if ((c == 'h' || c == 'w') && !(flags & LINK)) {
@@ -375,6 +420,22 @@ std::string toLower(std::string_view s) {
 }
 
 }  // namespace
+
+bool isVideoPath(std::string_view path) {
+    static constexpr std::string_view EXT[] = {".mp4", ".m4v", ".webm", ".mkv", ".mov",
+                                               ".avi", ".ogv", ".gif", ".mpg"};
+    const size_t dot = path.rfind('.');
+    if (dot == std::string_view::npos) {
+        return false;
+    }
+    const std::string ext = toLower(path.substr(dot));
+    for (auto e: EXT) {
+        if (ext == e) {
+            return true;
+        }
+    }
+    return false;
+}
 
 Parsed parse(std::string_view raw) {
     Parsed out;

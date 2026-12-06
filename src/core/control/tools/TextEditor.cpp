@@ -238,7 +238,8 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                          G_CALLBACK(+[](GtkGestureDrag*, gdouble startX, gdouble startY, gpointer p) {
                                              auto* self = static_cast<TextEditor*>(p);
                                              if (self->currentWrapWidth == Text::NO_WRAP) {
-                                                 self->currentWrapWidth = self->previousBoundingBox.getWidth();
+                                                 // Start from where the handle is drawn (theoretical width; 0 when empty)
+                                                 self->currentWrapWidth = std::max(0., self->boxes.theoreticalSize.width);
                                              }
                                          }),
                                          this));
@@ -255,18 +256,22 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                              }
                                              auto o = xoj::util::Point<double>(offsetX, offsetY) /
                                                       self->viewPool->front().getZoom();
-                                             auto wrapVector =
-                                                     self->getTextElement()->getTransformation().applyToVector(
-                                                             {self->currentWrapWidth, 0});
-                                             double len = wrapVector.distance({0, 0});
-                                             /// signed length of the projection of the offset onto the wrap vector
-                                             double ps = (wrapVector.x * o.x + wrapVector.y * o.y) / len;
-                                             if (ps <= -len) {
-                                                 // This means non-positive wrapping width
+                                             // Additive (not a ratio of the current width): an empty text box has
+                                             // a zero width, and dividing by it sent the handle to (NaN, NaN).
+                                             auto dir = self->getTextElement()->getTransformation().applyToVector(
+                                                     {1., 0.});
+                                             double dirLen2 = dir.x * dir.x + dir.y * dir.y;
+                                             if (!(dirLen2 > 0.)) {
                                                  return;
                                              }
-                                             double ratio = 1. + ps / len;
-                                             auto newWrapPos = wrapVector * ratio + self->getTextElement()->getOrigin();
+                                             /// offset projected onto the wrap direction, in text units
+                                             double delta = (dir.x * o.x + dir.y * o.y) / dirLen2;
+                                             double newWidth = self->currentWrapWidth + delta;
+                                             constexpr double MIN_WRAP_WIDTH = 1.0;
+                                             if (!std::isfinite(newWidth) || newWidth < MIN_WRAP_WIDTH) {
+                                                 return;
+                                             }
+                                             auto newWrapPos = dir * newWidth + self->getTextElement()->getOrigin();
                                              if (newWrapPos.x < 0 || newWrapPos.x > self->page->getWidth() ||
                                                  newWrapPos.y < 0 || newWrapPos.y > self->page->getHeight()) {
                                                  // The wrapping handle lands out of the page
@@ -274,7 +279,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                              }
 
                                              // The move is valid
-                                             self->currentWrapWidth *= ratio;
+                                             self->currentWrapWidth = newWidth;
                                              self->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
                                              self->repaintEditor(true);
                                          }),
@@ -283,6 +288,13 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                         g_signal_connect(drag, "drag-end",
                                          G_CALLBACK(+[](GtkGestureDrag*, gdouble offsetX, gdouble offsetY, gpointer p) {
                                              auto* self = static_cast<TextEditor*>(p);
+                                             if (self->currentWrapWidth < 1.0) {
+                                                 // Clicked the handle without dragging it out: keep the old wrapping
+                                                 self->currentWrapWidth = self->textElement->getWrap();
+                                                 self->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+                                                 self->repaintEditor(true);
+                                                 return;
+                                             }
                                              self->textElement->setWrap(self->currentWrapWidth);
                                          }),
                                          this));

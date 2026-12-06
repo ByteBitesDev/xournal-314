@@ -8,6 +8,7 @@
 #include "control/jobs/XournalScheduler.h"  // for XournalScheduler
 #include "control/settings/Settings.h"      // for Settings
 #include "gui/Shadow.h"                     // for Shadow
+#include "gui/theme/FreshTheme.h"           // for fresh::active
 #include "model/XojPage.h"                  // for XojPage
 #include "util/Color.h"                     // for cairo_set_source_rgbi
 #include "util/gtk4_helper.h"               //
@@ -84,7 +85,7 @@ void SidebarPreviewBaseEntry::drawLoadingPage() {
 
     cairo_text_extents_t ex;
     cairo_set_source_rgb(cr2, 0.5, 0.5, 0.5);
-    cairo_select_font_face(cr2, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+    cairo_select_font_face(cr2, xoj::fresh::active() ? xoj::fresh::UI_FONT : "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
     cairo_set_font_size(cr2, 70.0);
     cairo_text_extents(cr2, txtLoading, &ex);
     cairo_move_to(cr2, (page->getWidth() - ex.width) / 2 - ex.x_bearing,
@@ -98,7 +99,19 @@ void SidebarPreviewBaseEntry::paint(cairo_t* cr) {
     double height = page->getHeight() * sidebar->getZoom();
     double width = page->getWidth() * sidebar->getZoom();
 
-    if (this->selected) {
+    if (const auto* fresh = xoj::fresh::active()) {
+        // Fresh UI: soft tinted shadow, rounded focus ring in the theme colour
+        const double off = Shadow::getShadowTopLeftSize() + 2;
+        xoj::fresh::drawPageShadow(cr, *fresh, off, off, width, height);
+        if (this->selected) {
+            Util::cairo_set_source_rgbi(cr, xoj::fresh::resolve(sidebar->getControl()->getSettings()->getBorderColor(),
+                                                                Colors::red, fresh->primary));
+            cairo_set_line_width(cr, 2.5);
+            cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+            cairo_rectangle(cr, off - 2, off - 2, width + 4, height + 4);
+            cairo_stroke(cr);
+        }
+    } else if (this->selected) {
         Shadow::drawShadow(cr, Shadow::getShadowTopLeftSize(), Shadow::getShadowTopLeftSize(),
                            round_cast<int>(width) + 4, round_cast<int>(height) + 4);
         // Draw border

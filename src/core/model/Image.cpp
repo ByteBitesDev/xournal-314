@@ -16,6 +16,7 @@
 #include "util/i18n.h"
 #include "util/matrix/RectangleMultiply.h"
 #include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
+#include "util/StringUtils.h"  // for char_cast
 #include "util/safe_casts.h"
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
@@ -37,6 +38,7 @@ auto Image::clone() const -> ElementPtr {
 
     img->data = this->data;
     img->image = this->image;
+    img->videoPath = this->videoPath;
 
     return img;
 }
@@ -181,6 +183,7 @@ void Image::serialize(ObjectOutputStream& out) const {
     this->RectangularElement::serialize(out);
 
     out.writeImage(this->data);
+    out.writeString(this->videoPath ? std::string(char_cast(this->videoPath->u8string())) : std::string());
 
     out.endObject();
 }
@@ -192,6 +195,8 @@ void Image::readSerialized(ObjectInputStream& in) {
 
     this->image.reset();
     this->data = in.readImage();
+    std::string video = in.readString();
+    this->videoPath = video.empty() ? std::nullopt : std::optional<fs::path>(fs::path(std::u8string(video.begin(), video.end())));
 
     in.endObject();
     this->calcSize();

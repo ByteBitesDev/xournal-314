@@ -29,11 +29,13 @@
 #include "control/settings/SettingsEnums.h"  // for ICON_THEME_COLOR, ICON_T...
 #include "control/xojfile/LoadHandler.h"     // for LoadHandler
 #include "control/xojfile/SaveHandler.h"     // for SaveHandler
+#include "gui/WelcomeScreen.h"  // for WelcomeScreen::show
 #include "gui/GladeSearchpath.h"             // for GladeSearchpath
 #include "gui/MainWindow.h"                  // for MainWindow
 #include "gui/XournalView.h"                 // for XournalView
 #include "model/Document.h"                  // for Document
 #include "model/MarkdownRender.h"            // for setStyle
+#include "model/MediaRenderer.h"             // for setDocumentDirectory
 #include "undo/EmergencySaveRestore.h"       // for EmergencySaveRestore
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
 #include "util/PathUtil.h"                   // for getConfigFolder, openFil...
@@ -212,6 +214,7 @@ void loadMarkdownStyleForExport() {
 auto exportImg(fs::path infile, fs::path outfile, const char* range, const char* layerRange, int pngDpi, int pngWidth,
                int pngHeight, ExportBackgroundType exportBackground) -> int {
     loadMarkdownStyleForExport();
+    xoj::markdown::media::setDocumentDirectory(fs::absolute(infile).parent_path());
     auto doc = loadDocumentOrExit(infile, exportBackground);
 
     try {
@@ -272,6 +275,7 @@ auto saveDoc(fs::path infile, fs::path outfile) -> int {
 auto exportPdf(fs::path infile, fs::path outfile, const char* range, const char* layerRange,
                ExportBackgroundType exportBackground, bool progressiveMode, PdfExportBackend backend) -> int {
     loadMarkdownStyleForExport();
+    xoj::markdown::media::setDocumentDirectory(fs::absolute(infile).parent_path());
     auto doc = loadDocumentOrExit(infile, exportBackground);
 
     try {
@@ -502,10 +506,18 @@ void on_startup(GApplication* application, XMPtr app_data) {
         }
     }
 
+    // Fork: Fresh UI welcome screen when starting without a document
+    const bool showWelcome = p.empty() && app_data->control->getSettings()->isFreshUi() &&
+                             app_data->control->getSettings()->isShowWelcomeScreen();
+
     app_data->control->openFileWithoutSavingTheCurrentDocument(
             std::move(p), app_data->attachMode, app_data->openAtPageNumber - 1,
-            [ctrl = app_data->control.get(), app = GTK_APPLICATION(application)](bool) {
+            [ctrl = app_data->control.get(), app = GTK_APPLICATION(application), showWelcome](bool) {
                 ctrl->getScheduler()->start();
+
+                if (showWelcome) {
+                    WelcomeScreen::show(ctrl, GTK_OVERLAY(ctrl->getWindow()->get("mainOverlay")));
+                }
 
                 checkForEmergencySave(ctrl);
 

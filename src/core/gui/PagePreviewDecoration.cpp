@@ -5,7 +5,29 @@
 #include "control/Control.h"
 #include "control/settings/Settings.h"
 #include "gui/MainWindow.h"
+#include "gui/theme/FreshTheme.h"
 #include "util/raii/CairoWrappers.h"
+
+namespace {
+/// Badge / number colours. Fresh UI: theme colours unless the user picked a custom border colour.
+Color selectedColor(Control* control) {
+    const auto* fresh = xoj::fresh::active();
+    Color border = control->getSettings()->getBorderColor();
+    return fresh ? xoj::fresh::resolve(border, Colors::red, fresh->primary) : border;
+}
+Color unselectedBadgeColor() {
+    const auto* fresh = xoj::fresh::active();
+    return fresh ? (fresh->dark ? fresh->border : fresh->muted) : Colors::xopp_darkslategray;
+}
+Color badgeTextColor(bool selected) {
+    const auto* fresh = xoj::fresh::active();
+    if (!fresh) {
+        return Colors::white;
+    }
+    return selected ? fresh->onPrimary : (fresh->dark ? fresh->text : Colors::white);
+}
+const char* fontName(const char* classic) { return xoj::fresh::active() ? xoj::fresh::UI_FONT : classic; }
+}  // namespace
 
 void PagePreviewDecoration::drawDecoration(cairo_t* cr, SidebarPreviewPageEntry* pageEntry, Control* control) {
     switch (control->getSettings()->getSidebarNumberingStyle()) {
@@ -29,11 +51,14 @@ void PagePreviewDecoration::drawPageNumberBelowPreview(cairo_t* cr, SidebarPrevi
     cairo_text_extents_t extents;
     std::string pageNumber = std::to_string(pageEntry->getIndex() + 1);
     Color color = control->getWindow()->isDarkTheme() ? Colors::white : Colors::xopp_darkslategray;
+    if (const auto* fresh = xoj::fresh::active()) {
+        color = fresh->muted;
+    }
     if (pageEntry->isSelected()) {
-        color = control->getSettings()->getBorderColor();
+        color = selectedColor(control);
     }
     Util::cairo_set_source_rgbi(cr, color);
-    cairo_select_font_face(cr, FONT_NAME, CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_select_font_face(cr, fontName(FONT_NAME), CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(cr, FONT_SIZE);
     cairo_text_extents(cr, pageNumber.c_str(), &extents);
     double x = pageEntry->getWidth() / 2 - (extents.width / 2 + extents.x_bearing);
@@ -47,16 +72,15 @@ void PagePreviewDecoration::drawPageNumberWithCircleBackground(cairo_t* cr, Side
     xoj::util::CairoSaveGuard saveGuard(cr);
     cairo_text_extents_t extents;
     std::string pageNumber = std::to_string(pageEntry->getIndex() + 1);
-    cairo_select_font_face(cr, FONT_NAME, CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_select_font_face(cr, fontName(FONT_NAME), CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(cr, FONT_SIZE);
     cairo_text_extents(cr, pageNumber.c_str(), &extents);
 
     // Set the color for drawing the circle. This circle is required to provide good contrast for the page number.
     if (pageEntry->isSelected()) {
-        Color color = control->getSettings()->getBorderColor();
-        Util::cairo_set_source_rgbi(cr, color, CIRCLE_LABEL_OPACITY);
+        Util::cairo_set_source_rgbi(cr, selectedColor(control), CIRCLE_LABEL_OPACITY);
     } else {
-        Util::cairo_set_source_rgbi(cr, Colors::xopp_darkslategray, CIRCLE_LABEL_OPACITY);
+        Util::cairo_set_source_rgbi(cr, unselectedBadgeColor(), CIRCLE_LABEL_OPACITY);
     }
 
     // How many pixels to indent the circle center from the widget border
@@ -80,7 +104,7 @@ void PagePreviewDecoration::drawPageNumberWithCircleBackground(cairo_t* cr, Side
 
     // Draw the page number in the center of the previously drawn circle
     cairo_move_to(cr, x - addititionalWidth / 2 - (extents.width / 2 + extents.x_bearing), y + CIRCLE_TEXT_Y);
-    Util::cairo_set_source_argb(cr, Colors::white);
+    Util::cairo_set_source_argb(cr, badgeTextColor(pageEntry->isSelected()));
     cairo_show_text(cr, pageNumber.c_str());
 }
 
@@ -89,15 +113,15 @@ void PagePreviewDecoration::drawPageNumberWithSquareBackground(cairo_t* cr, Side
     xoj::util::CairoSaveGuard saveGuard(cr);
     cairo_text_extents_t extents;
     std::string pageNumber = std::to_string(pageEntry->getIndex() + 1);
-    cairo_select_font_face(cr, FONT_NAME, CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_select_font_face(cr, fontName(FONT_NAME), CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(cr, FONT_SIZE);
     cairo_text_extents(cr, pageNumber.c_str(), &extents);
 
     // Select the color for painting the square background
     if (pageEntry->isSelected()) {
-        Util::cairo_set_source_rgbi(cr, control->getSettings()->getBorderColor());
+        Util::cairo_set_source_rgbi(cr, selectedColor(control));
     } else {
-        Util::cairo_set_source_rgbi(cr, Colors::xopp_darkslategray);
+        Util::cairo_set_source_rgbi(cr, unselectedBadgeColor());
 
         // In case the page is not selected draw a border around the preview to match the selected
         // See discussion: <https://github.com/xournalpp/xournalpp/issues/4624#issue-1557719574>
@@ -124,6 +148,6 @@ void PagePreviewDecoration::drawPageNumberWithSquareBackground(cairo_t* cr, Side
 
     // Draw the page number in the center of the square
     cairo_move_to(cr, x + recWidth / 2 - (extents.width / 2 + extents.x_bearing), y + SQUARE_TEXT_Y);
-    Util::cairo_set_source_argb(cr, Colors::white);
+    Util::cairo_set_source_argb(cr, badgeTextColor(pageEntry->isSelected()));
     cairo_show_text(cr, pageNumber.c_str());
 }

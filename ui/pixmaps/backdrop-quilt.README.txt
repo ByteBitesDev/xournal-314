@@ -1,0 +1,9 @@
+backdrop-quilt.jpg — canvas backdrop of the "Fresh" UI theme
+
+Source:  Charlotte Winter, "Crazy Quilt", c. 1938, watercolor (Index of American Design),
+         National Gallery of Art, Washington, accession 1943.8.14963
+File:    https://commons.wikimedia.org/wiki/File:Charlotte_Winter,_Crazy_Quilt,_c._1938,_NGA_14963.jpg
+License: CC0 1.0 Universal (Public Domain Dedication) — NGA Open Access; no attribution required.
+
+Modifications: cropped to the quilt interior, scaled to 720 px wide and mirrored 2x2 into a
+seamless tile (1440x1184).

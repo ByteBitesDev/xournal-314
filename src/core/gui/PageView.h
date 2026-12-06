@@ -34,6 +34,7 @@
 
 #include "Layout.h"            // for Layout
 #include "LegacyRedrawable.h"  // for LegacyRedrawable
+#include "filesystem.h"        // for path
 
 class EraseHandler;
 class ImageSizeSelection;
@@ -47,6 +48,7 @@ class Layer;
 class TextEditor;
 class LinkHandler;
 class VerticalToolHandler;
+class VideoPlaybackHandler;
 class XournalView;
 class Element;
 class PositionInputData;
@@ -184,6 +186,11 @@ public:  // event handler
 
     void deleteLaserPointerHandler();
 
+    /// Plays a video in place on the page (stops any other playing video). rect is in page coordinates.
+    void startVideo(const fs::path& path, const xoj::util::Rectangle<double>& rect, const Element* host);
+    /// Stops the video playing on this page, if any, and shows its poster again
+    void stopVideo();
+
     void setGridCoordinates(xoj::util::Point<int> pos);
     xoj::util::Point<int> getGridCoordinates() const;
 
@@ -212,6 +219,14 @@ private:
     void updateMarkdownLinkHover(double x, double y, bool controlDown);
 
     void startLink();
+
+    struct VideoHit {
+        fs::path path;
+        xoj::util::Rectangle<double> rect;
+        const Element* element;
+    };
+    /// Topmost video poster (Image with a linked video) at page coordinates
+    std::optional<VideoHit> findVideoAt(double x, double y) const;
 
     void drawLoadingPage(cairo_t* cr);
 
@@ -272,6 +287,9 @@ private:
     std::unique_ptr<ImageSizeSelection> imageSizeSelection;
 
     std::unique_ptr<LaserPointerHandler> laserPointer;
+
+    /// Video playing in place on this page
+    std::unique_ptr<VideoPlaybackHandler> videoPlayback;
 
     /**
      * For keeping old text changes to undo!

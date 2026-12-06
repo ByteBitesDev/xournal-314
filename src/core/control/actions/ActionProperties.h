@@ -1132,6 +1132,11 @@ struct ActionProperties<Action::LAYER_ACTIVE> {
 };
 
 template <>
+struct ActionProperties<Action::INSERT_VIDEO> {
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->insertVideo(); }
+};
+
+template <>
 struct ActionProperties<Action::POSITION_HIGHLIGHTING> {
     using state_type = bool;
     static state_type initialState(Control* ctrl) { return ctrl->getSettings()->isHighlightPosition(); }

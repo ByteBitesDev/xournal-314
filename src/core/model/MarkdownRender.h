@@ -54,6 +54,10 @@ struct Style {
     bool mathEnabled = true;   ///< Render $LaTeX$ math (with pdflatex)
     int mathScale = 100;       ///< Size of the formulas relative to the text, in percent
     std::string mathPreamble;  ///< Added to the LaTeX preamble of the formulas (packages, commands...)
+    bool mediaEnabled = true;  ///< Show ![](video) embeds and ```manim blocks as videos
+    /// Renders a ```manim block. {file} {scene} {media} {quality} are replaced (quoted); any .mp4 under {media} is used
+    std::string manimCommand = "manim render -q{quality} --format mp4 --media_dir {media} {file} {scene}";
+    std::string manimQuality = "l";  ///< l, m, h, p or k (ManimCommunity's -q)
     std::map<std::string, std::string> shortcuts = defaultShortcuts();  ///< action id -> accelerator ("" = none)
 
     bool operator==(const Style& o) const = default;
@@ -71,6 +75,18 @@ struct Rendered {
     std::shared_ptr<const Style> style;
     double em = 12;  ///< Font size of the layout
     xoj::util::PangoAttrListSPtr attrs;
+
+    /// ```manim blocks: per block of `parsed`
+    enum class MediaState : char { NONE, SHOWN, PENDING, ERROR };
+    std::vector<MediaState> blockMedia;
+    std::vector<std::string> blockMediaError;
+    /// Videos shown as posters: the byte index of their shape and the video file (UTF-8)
+    struct MediaShape {
+        size_t index;
+        std::string video;
+        double height;  ///< Of the poster, above the baseline
+    };
+    std::vector<MediaShape> mediaShapes;
 };
 
 /**
@@ -88,16 +104,16 @@ void drawDecorations(cairo_t* cr, PangoLayout* layout, const Rendered& r);
 std::optional<xoj::util::Rectangle<double>> decorationBounds(PangoLayout* layout, const Rendered& r);
 
 struct HitArea {
-    enum class Kind { LINK, TASK, CODE_LANGUAGE } kind;
+    enum class Kind { LINK, TASK, CODE_LANGUAGE, VIDEO } kind;
     double x;  ///< Layout coordinates
     double y;
     double width;
     double height;
-    std::string url;     ///< LINK: the URL. CODE_LANGUAGE: the current language
+    std::string url;     ///< LINK: the URL. CODE_LANGUAGE: the current language. VIDEO: the video file (UTF-8)
     size_t offset = 0;   ///< TASK: offset of the '[' of the checkbox. CODE_LANGUAGE: start of the fence line
     size_t end = 0;      ///< CODE_LANGUAGE: end of the fence line
 };
-/// Clickable areas (links, checkboxes, code languages)
+/// Clickable areas (links, checkboxes, code languages, videos)
 std::vector<HitArea> hitAreas(PangoLayout* layout, const Rendered& r);
 
 /// Must be installed on the context of layouts rendered with render()

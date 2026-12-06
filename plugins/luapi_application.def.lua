@@ -1322,3 +1322,15 @@ app.C = {
     Alignment_center = 1,
     Alignment_right = 2,
 }
+
+--- Starts a TCP server bound to 127.0.0.1 for this plugin (one per plugin).
+--- A client must first send the returned token as a line; afterwards every line it sends is passed as string to the
+--- global function `callback`, and the string that function returns is sent back followed by a newline.
+--- The callback runs in the UI thread, so it may use the whole app.* API.
+---
+--- @param opts {callback:string, port:integer|nil} port 0 or nil picks a free port
+--- @return integer port
+--- @return string token
+---
+--- Example: local port, token = app.startIpcServer{callback = "onRequest"}
+function app.startIpcServer(opts) end

@@ -56,6 +56,9 @@ public:
      */
     void setMarkAudioStroke(bool markAudioStroke);
 
+    /// Draw a play badge on video posters (on-screen rendering only)
+    void setShowVideoBadges(bool show) { this->showVideoBadges = show; }
+
     // API for special drawing, usually you won't call this methods
 public:
     void setPdfCache(PdfCache* cache);
@@ -89,5 +92,6 @@ private:
     PdfCache* pdfCache = nullptr;
     bool dontRenderEditingStroke = false;
     bool markAudioStroke = false;
+    bool showVideoBadges = false;
 
 };

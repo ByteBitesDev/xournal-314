@@ -18,6 +18,7 @@
 #include "gui/XournalView.h"                // for XournalView
 #include "gui/inputdevices/InputContext.h"  // for InputContext
 #include "gui/scroll/ScrollHandling.h"      // for ScrollHandling
+#include "gui/theme/FreshTheme.h"           // for fresh::active
 #include "util/Color.h"                     // for cairo_set_source_rgbi
 #include "util/Rectangle.h"                 // for Rectangle
 
@@ -231,6 +232,27 @@ static void gtk_xournal_draw_shadow(GtkXournal* xournal, cairo_t* cr, int left, 
                                     bool selected) {
     Settings* settings = xournal->view->getControl()->getSettings();
     bool showShadow = settings->isShowPageShadow();
+    if (const auto* fresh = xoj::fresh::active()) {
+        // Fresh UI: soft tinted shadow and a rounded focus ring around the current page
+        if (showShadow) {
+            xoj::fresh::drawPageShadow(cr, *fresh, left, top, width, height);
+        }
+        if (selected) {
+            Util::cairo_set_source_rgbi(cr, xoj::fresh::resolve(settings->getBorderColor(), Colors::red, fresh->primary));
+            cairo_set_line_width(cr, 2.5);
+            constexpr double GAP = 3.5;
+            constexpr double R = 6.0;
+            const double x0 = left - GAP, y0 = top - GAP, x1 = left + width + GAP, y1 = top + height + GAP;
+            cairo_new_sub_path(cr);
+            cairo_arc(cr, x1 - R, y0 + R, R, -M_PI / 2, 0);
+            cairo_arc(cr, x1 - R, y1 - R, R, 0, M_PI / 2);
+            cairo_arc(cr, x0 + R, y1 - R, R, M_PI / 2, M_PI);
+            cairo_arc(cr, x0 + R, y0 + R, R, M_PI, 3 * M_PI / 2);
+            cairo_close_path(cr);
+            cairo_stroke(cr);
+        }
+        return;
+    }
     if (selected) {
         if (showShadow) {
             Shadow::drawShadow(cr, left - 2, top - 2, width + 4, height + 4);
@@ -295,16 +317,27 @@ static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
 
     GtkXournal* xournal = GTK_XOURNAL(widget);
 
+    // Draw background (before the scroll translation, so a backdrop image stays fixed while pages scroll over it)
+    Settings* settings = xournal->view->getControl()->getSettings();
+    if (const auto* fresh = xoj::fresh::active()) {
+        Util::cairo_set_source_rgbi(cr,
+                                    xoj::fresh::resolve(settings->getBackgroundColor(), Colors::xopp_gainsboro02,
+                                                        fresh->canvas));
+        cairo_paint(cr);
+        if (settings->isCanvasBackdrop()) {
+            xoj::fresh::paintBackdrop(cr, settings->getCanvasBackdropImage(),
+                                      settings->getCanvasBackdropOpacity() / 100.0 * (fresh->dark ? 0.8 : 1.0));
+        }
+    } else {
+        Util::cairo_set_source_rgbi(cr, settings->getBackgroundColor());
+        cairo_paint(cr);
+    }
+
     cairo_translate(cr, -gtk_adjustment_get_value(xournal->hadjustment),
                     -gtk_adjustment_get_value(xournal->vadjustment));
 
     Range clip;
     cairo_clip_extents(cr, &clip.minX, &clip.minY, &clip.maxX, &clip.maxY);
-
-    // Draw background
-    Settings* settings = xournal->view->getControl()->getSettings();
-    Util::cairo_set_source_rgbi(cr, settings->getBackgroundColor());
-    cairo_paint(cr);
 
     // Add a padding for the shadow of the pages
     clip.addPadding(10);

@@ -20,6 +20,7 @@
 #include "model/BackgroundImage.h"  // for BackgroundImage
 #include "model/PageRef.h"          // for PageRef
 #include "util/Color.h"             // for Color
+#include "util/PathUtil.h"          // for PathStorageMode
 
 #include "filesystem.h"  // for path
 
@@ -85,4 +86,8 @@ protected:
         int newId;
     };
     std::vector<ImageInfo> backgroundImages{};
+
+    /// Where the document is saved and how linked files (e.g. videos) are referenced from it
+    fs::path targetDir;
+    Util::PathStorageMode pathStorageMode = Util::PathStorageMode::AS_RELATIVE_PATH;
 };

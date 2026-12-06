@@ -12,6 +12,7 @@
 #include "util/matrix/RectangleMultiply.h"
 #include "util/raii/CairoWrappers.h"
 #include "util/raii/GObjectSPtr.h"
+#include "view/ImageView.h"       // for drawPlayBadge
 #include "view/View.h"            // for Context, OPACITY_NO_AUDIO, view
 
 #include "filesystem.h"  // for path
@@ -76,4 +77,12 @@ void TextView::draw(const Context& ctx) const {
 
     xoj::markdown::drawDecorations(ctx.cr, layout.get(), rendered);
     pango_cairo_show_layout(ctx.cr, layout.get());
+
+    if (ctx.showVideoBadges) {
+        for (const auto& area: text->getHitAreas()) {
+            if (area.kind == xoj::markdown::HitArea::Kind::VIDEO) {
+                ImageView::drawPlayBadge(ctx.cr, {area.x, area.y, area.width, area.height});
+            }
+        }
+    }
 }

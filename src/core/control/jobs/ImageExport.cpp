@@ -10,7 +10,8 @@
 
 #include "control/jobs/BaseExportJob.h"  // for EXPORT_BACKGROUND_NONE, EXPO...
 #include "model/Document.h"              // for Document
-#include "model/MathRenderer.h"          // for prefetch
+#include "model/MathRenderer.h"
+#include "model/MediaRenderer.h"          // for prefetch
 #include "model/PageRef.h"               // for PageRef
 #include "model/PageType.h"              // for PageType
 #include "model/XojPage.h"               // for XojPage
@@ -213,6 +214,7 @@ void ImageExport::exportGraphics(ProgressListener* stateListener) {
     // the ui is blocked, so there should be no changes...
     auto count = doc->getPageCount();
     xoj::markdown::math::prefetch(*doc);  // No formula is exported as source because it is still compiling
+    xoj::markdown::media::prefetch(*doc);  // Video posters and Manim scenes
 
     bool onePage = ((this->exportRange.size() == 1) && (this->exportRange[0].first == this->exportRange[0].last));
 

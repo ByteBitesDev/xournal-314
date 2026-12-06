@@ -12,6 +12,7 @@
 
 #include "CodeHighlighter.h"
 #include "MathRenderer.h"
+#include "MediaRenderer.h"
 
 namespace xoj::markdown {
 
@@ -218,7 +219,7 @@ void roundedRect(cairo_t* cr, double x, double y, double w, double h, double rad
 // Shapes
 
 struct ShapeData {
-    enum class Kind { SPACER, BULLET, BOX, BOX_CHECKED, CALLOUT, MATH } kind;
+    enum class Kind { SPACER, BULLET, BOX, BOX_CHECKED, CALLOUT, MATH, MEDIA } kind;
     Rgb color{0, 0, 0};
     double em = 12;
     std::string calloutType;
@@ -227,6 +228,9 @@ struct ShapeData {
     std::shared_ptr<const math::Formula> formula;  ///< MATH
     double scale = 1;                              ///< MATH: of the formula
     double offsetX = 0;                            ///< MATH: of the formula in the shape (for centring)
+    std::shared_ptr<const media::Media> media;     ///< MEDIA: the poster
+    double mediaWidth = 0;                         ///< MEDIA: size of the poster (points)
+    double mediaHeight = 0;
 };
 
 gpointer copyShapeData(gconstpointer data) { return new ShapeData(*static_cast<const ShapeData*>(data)); }
@@ -341,6 +345,18 @@ void shapeRenderer(cairo_t* cr, PangoAttrShape* attr, gboolean doPath, gpointer)
         case ShapeData::Kind::MATH:
             if (d.formula) {
                 d.formula->draw(cr, x + d.offsetX, baseline, d.scale);  // With the text colour (the current source)
+            }
+            break;
+        case ShapeData::Kind::MEDIA:
+            if (d.media && d.media->poster && d.media->width > 0 && d.media->height > 0) {
+                const double top = baseline - d.mediaHeight;
+                roundedRect(cr, x, top, d.mediaWidth, d.mediaHeight, 0.25 * em);
+                cairo_clip(cr);
+                cairo_translate(cr, x, top);
+                cairo_scale(cr, d.mediaWidth / d.media->width, d.mediaHeight / d.media->height);
+                cairo_set_source_surface(cr, d.media->poster.get(), 0, 0);
+                cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+                cairo_paint(cr);
             }
             break;
         case ShapeData::Kind::CALLOUT:
@@ -535,6 +551,93 @@ void renderMath(AttrBuilder& a, PangoLayout* layout, const Rendered& r, std::str
     }
 }
 
+/// Width available for a video poster (the box width, or a default width for texts that do not wrap)
+double mediaAvailableWidth(PangoLayout* layout, double em) {
+    const int w = pango_layout_get_width(layout);
+    return w > 0 ? static_cast<double>(w - 1) / PANGO_SCALE : 28 * em;
+}
+
+std::string utf8(const fs::path& p) {
+    const auto s = p.u8string();
+    return std::string(s.begin(), s.end());
+}
+
+/// The source of a closed ```manim block (between its fences), or nullopt
+std::optional<std::string> manimSource(const Parsed& parsed, const Block& b, std::string_view raw) {
+    if (b.type != Block::Type::CODE || !media::isManimLanguage(b.info) || !b.closed || b.lastLine < b.firstLine + 2) {
+        return std::nullopt;
+    }
+    const size_t start = parsed.lines[b.firstLine + 1].range.start;
+    const size_t end = parsed.lines[b.lastLine - 1].range.end;
+    return std::string(raw.substr(start, end - start));
+}
+
+/// Video embeds and rendered ```manim blocks on the lines that are not revealed become posters
+void renderMedia(AttrBuilder& a, PangoLayout* layout, Rendered& r, std::string_view raw,
+                 const std::vector<std::shared_ptr<const media::Media>>& blockMedia) {
+    const Style& st = *r.style;
+    const auto& lines = r.parsed.lines;
+    const double avail = mediaAvailableWidth(layout, r.em);
+
+    for (const auto& e: r.parsed.embeds) {
+        if (r.revealed[lineAt(r.parsed, e.start)]) {
+            continue;  // The source is shown (dimmed with the other markup)
+        }
+        if (!st.mediaEnabled) {
+            a.dim(e.start, e.end);
+            continue;
+        }
+        const auto res = media::lookupVideo(e.path);
+        if (res.state != media::Result::State::READY || !res.media) {
+            a.dim(e.start, e.end);
+            if (res.state == media::Result::State::ERROR) {
+                a.insert(pango_attr_underline_new(PANGO_UNDERLINE_ERROR), e.start, e.end);
+                a.insert(pango_attr_underline_color_new(0xE000, 0x2000, 0x2000), e.start, e.end);
+            }
+            continue;
+        }
+        const auto& m = *res.media;
+        const double width = e.width > 0 ? e.width : std::min(static_cast<double>(m.width), avail);
+        const double height = width * m.height / m.width;
+        ShapeData d{ShapeData::Kind::MEDIA, {}, 0, {}, {}, {}};
+        d.media = res.media;
+        d.mediaWidth = width;
+        d.mediaHeight = height;
+        a.hide(e.start + 1, e.end);
+        a.shapeBox(e.start, 1, width, height, 0, std::move(d));
+        r.mediaShapes.push_back({e.start, utf8(m.video), height});
+    }
+
+    for (size_t bi = 0; bi < r.parsed.blocks.size(); bi++) {
+        if (r.blockMedia[bi] != Rendered::MediaState::SHOWN) {
+            continue;
+        }
+        const auto& blk = r.parsed.blocks[bi];
+        const auto& m = *blockMedia[bi];
+        const int w = pango_layout_get_width(layout);
+        const double width = w > 0 ? avail : std::min(static_cast<double>(m.width), avail);
+        const double height = width * m.height / m.width;
+        const size_t at = lines[blk.firstLine].range.start;
+        for (size_t i = blk.firstLine; i <= blk.lastLine; i++) {
+            const Range lr = lines[i].range;
+            if (i == blk.firstLine) {
+                a.hide(lr.start + 1, lr.end);
+            } else {
+                a.hide(lr.start, lr.end);
+#if PANGO_VERSION_CHECK(1, 50, 0)
+                a.insert(pango_attr_line_height_new_absolute(1), lr.start, std::min(lr.end + 1, raw.size()));
+#endif
+            }
+        }
+        ShapeData d{ShapeData::Kind::MEDIA, {}, 0, {}, {}, {}};
+        d.media = blockMedia[bi];
+        d.mediaWidth = width;
+        d.mediaHeight = height;
+        a.shapeBox(at, 1, width, height, 0, std::move(d));
+        r.mediaShapes.push_back({at, utf8(m.video), height});
+    }
+}
+
 }  // namespace
 
 Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* revealed) {
@@ -549,12 +652,6 @@ Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* r
     const std::string_view raw(text, strlen(text));
     r.parsed = parse(raw);
     const auto& lines = r.parsed.lines;
-
-#if PANGO_VERSION_CHECK(1, 48, 5)
-    // With a line spacing factor (see Text::createPangoLayout), the line heights only depend on the fonts: the lines
-    // would not make room for the formulas. Texts with math stack the logical extents of their lines instead.
-    pango_layout_set_line_spacing(layout, st.mathEnabled && !r.parsed.math.empty() ? 0.0f : 1.0f);
-#endif
 
     // Revealed lines (a whole code block or callout is revealed when one of its lines is)
     r.revealed.assign(lines.size(), st.sourceMode);
@@ -574,6 +671,40 @@ Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* r
             }
         }
     }
+
+    // ```manim blocks that are not revealed are shown as the poster of their rendered scene
+    const size_t blockCount = r.parsed.blocks.size();
+    r.blockMedia.assign(blockCount, Rendered::MediaState::NONE);
+    r.blockMediaError.assign(blockCount, {});
+    std::vector<std::shared_ptr<const media::Media>> blockMedia(blockCount);
+    bool hasMedia = st.mediaEnabled && !r.parsed.embeds.empty();
+    for (size_t bi = 0; bi < blockCount && st.mediaEnabled; bi++) {
+        const auto& b = r.parsed.blocks[bi];
+        auto source = manimSource(r.parsed, b, raw);
+        if (!source || r.revealed[b.firstLine]) {
+            continue;
+        }
+        const auto res = media::lookupManim(*source, st);
+        if (res.state == media::Result::State::READY && res.media && res.media->width > 0) {
+            r.blockMedia[bi] = Rendered::MediaState::SHOWN;
+            blockMedia[bi] = res.media;
+            hasMedia = true;
+        } else if (res.state == media::Result::State::ERROR) {
+            r.blockMedia[bi] = Rendered::MediaState::ERROR;
+            r.blockMediaError[bi] = res.error;
+        } else {
+            r.blockMedia[bi] = Rendered::MediaState::PENDING;
+        }
+    }
+    auto shownAsMedia = [&r](int block) {
+        return block >= 0 && r.blockMedia[static_cast<size_t>(block)] == Rendered::MediaState::SHOWN;
+    };
+
+#if PANGO_VERSION_CHECK(1, 48, 5)
+    // With a line spacing factor (see Text::createPangoLayout), the line heights only depend on the fonts: the lines
+    // would not make room for the formulas and posters. Such texts stack the logical extents of their lines instead.
+    pango_layout_set_line_spacing(layout, (st.mathEnabled && !r.parsed.math.empty()) || hasMedia ? 0.0f : 1.0f);
+#endif
 
     if (const PangoFontDescription* desc = pango_layout_get_font_description(layout)) {
         r.em = static_cast<double>(pango_font_description_get_size(desc)) / PANGO_SCALE;
@@ -607,6 +738,9 @@ Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* r
     for (size_t i = 0; i < lines.size(); i++) {
         const auto& li = lines[i];
         const bool rev = r.revealed[i];
+        if (shownAsMedia(li.block)) {
+            continue;  // See renderMedia()
+        }
         switch (li.kind) {
             case LineKind::HEADING:
                 a.insert(pango_attr_scale_new(HEADING_SCALE[std::clamp(li.headingLevel, 1, 6) - 1]), li.range);
@@ -677,6 +811,11 @@ Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* r
                 a.insert(pango_attr_family_new(st.codeFont.c_str()), li.range);
                 // Hidden fences stay as blank lines: the padding of the box (and the room of the language label)
                 rev ? a.dim(li.marker) : a.hideKeepHeight(li.marker, codeAscent, codeDescent);
+                if (li.kind == LineKind::FENCE_OPEN && li.block >= 0 &&
+                    r.blockMedia[static_cast<size_t>(li.block)] == Rendered::MediaState::ERROR) {
+                    a.insert(pango_attr_underline_new(PANGO_UNDERLINE_ERROR), li.range);
+                    a.insert(pango_attr_underline_color_new(0xE000, 0x2000, 0x2000), li.range);
+                }
                 break;
             case LineKind::CODE:
                 a.insert(pango_attr_family_new(st.codeFont.c_str()), li.range);
@@ -689,16 +828,18 @@ Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* r
 
     // Base text colour of the code scheme (inserted first: the syntax colours below take precedence)
     if (const auto fg = schemeColors(st.codeScheme).foreground; fg) {
-        for (const auto& b: r.parsed.blocks) {
-            if (b.type == Block::Type::CODE) {
+        for (size_t bi = 0; bi < r.parsed.blocks.size(); bi++) {
+            const auto& b = r.parsed.blocks[bi];
+            if (b.type == Block::Type::CODE && !shownAsMedia(static_cast<int>(bi))) {
                 a.color({lines[b.firstLine].range.start, lines[b.lastLine].range.end}, {fg->r, fg->g, fg->b});
             }
         }
     }
 
     // Syntax highlighting of code blocks
-    for (const auto& b: r.parsed.blocks) {
-        if (b.type != Block::Type::CODE || b.firstLine + 1 > b.lastLine) {
+    for (size_t bi = 0; bi < r.parsed.blocks.size(); bi++) {
+        const auto& b = r.parsed.blocks[bi];
+        if (b.type != Block::Type::CODE || b.firstLine + 1 > b.lastLine || shownAsMedia(static_cast<int>(bi))) {
             continue;
         }
         size_t lastCode = b.closed ? b.lastLine - 1 : b.lastLine;
@@ -732,6 +873,12 @@ Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* r
         if ((f & MATH) && !r.revealed[lineAt(r.parsed, run.start)]) {
             continue;  // Rendered below
         }
+        if (f & EMBED) {
+            if (r.revealed[lineAt(r.parsed, run.start)]) {
+                a.dim(rg);
+            }
+            continue;  // Otherwise rendered below
+        }
         if (f & BOLD) {
             a.insert(pango_attr_weight_new(PANGO_WEIGHT_BOLD), rg);
         }
@@ -754,6 +901,7 @@ Rendered render(PangoLayout* layout, Color textColor, const std::vector<bool>* r
     }
 
     renderMath(a, layout, r, raw);
+    renderMedia(a, layout, r, raw, blockMedia);
 
     r.active = true;
     return r;
@@ -772,11 +920,30 @@ struct LabelGeometry {
 /// Language label of a code block, drawn at the right of its opening fence line
 bool codeLabel(PangoLayout* layout, const Rendered& r, const Block& b, const std::vector<LineGeometry>& geo,
                LabelGeometry& out) {
-    if (b.type != Block::Type::CODE || b.info.empty() || !r.style->showCodeLanguageLabel ||
-        r.revealed[b.firstLine] || !geo[b.firstLine].set) {
+    if (b.type != Block::Type::CODE || b.info.empty() || r.revealed[b.firstLine] || !geo[b.firstLine].set) {
         return false;
     }
-    out.text = languageName(b.info);
+    // Index of the block (for the state of ```manim blocks)
+    const size_t bi = static_cast<size_t>(&b - r.parsed.blocks.data());
+    const auto state = bi < r.blockMedia.size() ? r.blockMedia[bi] : Rendered::MediaState::NONE;
+    if (state == Rendered::MediaState::SHOWN) {
+        return false;
+    }
+    if (state == Rendered::MediaState::PENDING) {
+        out.text = "Manim · rendering…";
+    } else if (state == Rendered::MediaState::ERROR) {
+        std::string err = r.blockMediaError[bi];
+        if (g_utf8_strlen(err.c_str(), -1) > 60) {
+            gchar* cut = g_utf8_substring(err.c_str(), 0, 59);
+            err = std::string(cut) + "…";
+            g_free(cut);
+        }
+        out.text = "Manim error: " + err;
+    } else if (!r.style->showCodeLanguageLabel) {
+        return false;
+    } else {
+        out.text = languageName(b.info);
+    }
     const double size = 0.7 * r.em;
     xoj::util::GObjectSPtr<PangoLayout> lp(pango_layout_new(pango_layout_get_context(layout)), xoj::util::adopt);
     PangoLayout* l = lp.get();
@@ -839,8 +1006,10 @@ void drawDecorations(cairo_t* cr, PangoLayout* layout, const Rendered& r) {
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 
     // Code blocks and callouts
-    for (const auto& b: parsed.blocks) {
-        if (!geo[b.firstLine].set || !geo[b.lastLine].set) {
+    for (size_t bi = 0; bi < parsed.blocks.size(); bi++) {
+        const auto& b = parsed.blocks[bi];
+        if (!geo[b.firstLine].set || !geo[b.lastLine].set ||
+            (bi < r.blockMedia.size() && r.blockMedia[bi] == Rendered::MediaState::SHOWN)) {
             continue;
         }
         const double top = geo[b.firstLine].top;
@@ -942,8 +1111,10 @@ std::optional<xoj::util::Rectangle<double>> decorationBounds(PangoLayout* layout
     const double em = r.em;
     const auto geo = lineGeometry(layout, r.parsed);
     const double width = contentWidth(layout);
-    for (const auto& b: r.parsed.blocks) {
-        if (b.type == Block::Type::MATH || !geo[b.firstLine].set || !geo[b.lastLine].set) {
+    for (size_t bi = 0; bi < r.parsed.blocks.size(); bi++) {
+        const auto& b = r.parsed.blocks[bi];
+        if (b.type == Block::Type::MATH || !geo[b.firstLine].set || !geo[b.lastLine].set ||
+            (bi < r.blockMedia.size() && r.blockMedia[bi] == Rendered::MediaState::SHOWN)) {
             continue;
         }
         const double top = geo[b.firstLine].top;
@@ -1000,6 +1171,16 @@ std::vector<HitArea> hitAreas(PangoLayout* layout, const Rendered& r) {
             h.end = r.parsed.lines[b.firstLine].range.end;
             areas.push_back(std::move(h));
         }
+    }
+    for (const auto& m: r.mediaShapes) {
+        const auto rects = rangeRects(layout, m.index, m.index + 1);
+        if (rects.empty() || rects[0].x2 <= rects[0].x1) {
+            continue;
+        }
+        const auto& rc = rects[0];
+        HitArea h{HitArea::Kind::VIDEO, rc.x1, rc.baseline - m.height, rc.x2 - rc.x1, m.height, m.video};
+        h.offset = m.index;
+        areas.push_back(std::move(h));
     }
     return areas;
 }

@@ -169,6 +169,19 @@ else ()
     message(STATUS "Disable Audio support")
 endif ()
 
+option(ENABLE_VIDEO "Compile with video playback support (GStreamer)" ON)
+if (ENABLE_VIDEO)
+    pkg_check_modules(ExternalVideoModules IMPORTED_TARGET "gstreamer-1.0 >= 1.16;gstreamer-app-1.0;gstreamer-video-1.0")
+    if (ExternalVideoModules_FOUND)
+        message(STATUS "Enable video support (GStreamer ${ExternalVideoModules_gstreamer-1.0_VERSION})")
+    else ()
+        message(WARNING "GStreamer not found: video support disabled")
+        set(ENABLE_VIDEO OFF)
+    endif ()
+else ()
+    message(STATUS "Disable video support")
+endif ()
+
 option(ENABLE_QPDF "Compile with QPDF export support" ON)
 if (ENABLE_QPDF)
     find_package(qpdf)
@@ -268,6 +281,7 @@ target_link_libraries(external_modules INTERFACE
         $<$<TARGET_EXISTS:Lua::lua>:Lua::lua>
         $<$<TARGET_EXISTS:PkgConfig::GtkSourceView>:PkgConfig::GtkSourceView>
         $<$<TARGET_EXISTS:PkgConfig::ExternalAudioModules>:PkgConfig::ExternalAudioModules>
+        $<$<TARGET_EXISTS:PkgConfig::ExternalVideoModules>:PkgConfig::ExternalVideoModules>
         $<$<TARGET_EXISTS:X11::Xi>:X11::Xi>
         $<$<TARGET_EXISTS:X11::X11>:X11::X11>
         $<$<TARGET_EXISTS:cpptrace::cpptrace>:cpptrace::cpptrace>
@@ -316,7 +330,7 @@ mark_as_advanced(FORCE
 # Advanced development config
 set(DEV_TOOLBAR_CONFIG "toolbar.ini" CACHE STRING "Toolbar config file name")
 set(DEV_SETTINGS_XML_FILE "settings.xml" CACHE STRING "Settings file name")
-set(DEV_DEFAULT_PALETTE_FILE "xournal.gpl" CACHE STRING "Default Color Palette")
+set(DEV_DEFAULT_PALETTE_FILE "fresh-doodle.gpl" CACHE STRING "Default Color Palette")
 set(DEV_PRINT_CONFIG_FILE "print-config.ini" CACHE STRING "Print config file name")
 set(DEV_METADATA_FILE "metadata.ini" CACHE STRING "Metadata file name")
 set(DEV_ERRORLOG_DIR "errorlogs" CACHE STRING "Directory where errorlogfiles will be placed")

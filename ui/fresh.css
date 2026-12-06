@@ -1,0 +1,760 @@
+/*
+ * Fresh UI theme for this Xournal++ fork.
+ *
+ * Lime + deep-teal look with rounded "card" surfaces and pill buttons.
+ * All colours come from @fr_* tokens defined in fresh-light.css / fresh-dark.css.
+ * Loaded on top of xournalpp.css when Preferences > View > "Fresh UI style" is on.
+ *
+ * Debug with: GTK_DEBUG=interactive xournalpp
+ */
+
+/* ------------------------------------------------------------------ base */
+
+* {
+    outline-color: alpha(@fr_primary, 0.45);
+}
+
+window,
+dialog,
+.background {
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Inter", "Cantarell", sans-serif;
+}
+
+window.background,
+dialog.background,
+messagedialog.background,
+filechooser,
+assistant.background {
+    background-color: @fr_bg;
+    color: @fr_text;
+}
+
+label.dim-label,
+.dim-label {
+    color: @fr_muted;
+    opacity: 1;
+}
+
+separator {
+    background-color: @fr_border;
+    min-width: 1px;
+    min-height: 1px;
+}
+
+/* -------------------------------------------------------------- buttons */
+
+button {
+    border-radius: 10px;
+    border: 1px solid @fr_border;
+    background-image: none;
+    background-color: @fr_surface;
+    color: @fr_text;
+    box-shadow: none;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+    transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+button:hover {
+    background-color: @fr_hover;
+    border-color: @fr_checked_ring;
+}
+
+button:active,
+button:checked {
+    background-color: @fr_checked_bg;
+    color: @fr_checked_fg;
+    border-color: @fr_checked_ring;
+}
+
+button:disabled {
+    background-color: transparent;
+    color: alpha(@fr_text, 0.35);
+    border-color: alpha(@fr_border, 0.6);
+}
+
+button.flat,
+button.image-button.flat {
+    border-color: transparent;
+    background-color: transparent;
+}
+
+button.flat:hover {
+    background-color: @fr_hover;
+}
+
+button.suggested-action,
+button.default {
+    background-color: @fr_selected_bg;
+    color: @fr_selected_fg;
+    border-color: @fr_selected_bg;
+    border-radius: 999px;
+    padding-left: 18px;
+    padding-right: 18px;
+    font-weight: 600;
+}
+
+button.suggested-action:hover,
+button.default:hover {
+    background-color: shade(@fr_selected_bg, 1.12);
+}
+
+button.destructive-action {
+    background-color: #E2604F;
+    color: white;
+    border-color: #E2604F;
+    border-radius: 999px;
+}
+
+/* Linked button groups: rounded only on the outer ends */
+.linked > button,
+.linked > entry,
+.linked > combobox > box > button {
+    border-radius: 0;
+}
+
+.linked > button:first-child,
+.linked > entry:first-child {
+    border-top-left-radius: 10px;
+    border-bottom-left-radius: 10px;
+}
+
+.linked > button:last-child,
+.linked > entry:last-child {
+    border-top-right-radius: 10px;
+    border-bottom-right-radius: 10px;
+}
+
+/* --------------------------------------------------------- inputs */
+
+entry,
+spinbutton:not(.vertical),
+textview {
+    background-color: @fr_surface_alt;
+    color: @fr_text;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    box-shadow: none;
+    background-image: none;
+}
+
+entry:focus,
+spinbutton:focus-within {
+    border-color: @fr_primary;
+    box-shadow: 0 0 0 2px alpha(@fr_accent, 0.6);
+}
+
+entry selection,
+textview text selection,
+label selection {
+    background-color: @fr_selected_bg;
+    color: @fr_selected_fg;
+}
+
+spinbutton:not(.vertical) entry {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+spinbutton:not(.vertical) button {
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+}
+
+spinbutton:not(.vertical) button:hover {
+    background-color: @fr_hover;
+}
+
+searchbar entry,
+entry.search {
+    border-radius: 999px;
+    padding-left: 10px;
+}
+
+combobox button.combo {
+    border-radius: 10px;
+}
+
+/* ----------------------------------------------------- check / radio / switch */
+
+check,
+radio {
+    background-image: none;
+    background-color: @fr_surface;
+    border: 1.5px solid @fr_muted;
+    color: @fr_on_primary;
+    box-shadow: none;
+}
+
+check {
+    border-radius: 5px;
+}
+
+check:checked,
+radio:checked,
+check:indeterminate {
+    background-color: @fr_primary;
+    border-color: @fr_primary;
+    color: @fr_on_primary;
+}
+
+switch {
+    border-radius: 999px;
+    background-color: @fr_border;
+    border: none;
+    background-image: none;
+}
+
+switch:checked {
+    background-color: @fr_primary;
+}
+
+switch slider {
+    border-radius: 999px;
+    background-color: @fr_surface;
+    border: none;
+    box-shadow: 0 1px 2px @fr_shadow;
+}
+
+switch:checked slider {
+    background-color: @fr_accent;
+}
+
+/* -------------------------------------------------------- scales & bars */
+
+scale trough {
+    background-color: @fr_border;
+    border: none;
+    border-radius: 999px;
+    min-height: 4px;
+    min-width: 4px;
+}
+
+scale highlight {
+    background-color: @fr_primary;
+    border: none;
+    border-radius: 999px;
+}
+
+scale slider {
+    background-image: none;
+    background-color: @fr_accent;
+    border: 2px solid @fr_primary;
+    border-radius: 999px;
+    min-width: 14px;
+    min-height: 14px;
+    box-shadow: 0 1px 3px @fr_shadow;
+}
+
+progressbar trough {
+    background-color: @fr_border;
+    border: none;
+    border-radius: 999px;
+}
+
+progressbar progress {
+    background-color: @fr_primary;
+    border: none;
+    border-radius: 999px;
+}
+
+scrollbar {
+    background-color: transparent;
+    border: none;
+}
+
+scrollbar slider {
+    background-color: alpha(@fr_primary, 0.35);
+    border: 2px solid transparent;
+    border-radius: 999px;
+    min-width: 6px;
+    min-height: 6px;
+}
+
+scrollbar slider:hover {
+    background-color: alpha(@fr_primary, 0.6);
+}
+
+scrollbar slider:active {
+    background-color: @fr_primary;
+}
+
+/* ---------------------------------------------------------- menus */
+
+menubar {
+    background-color: @fr_bg;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    padding: 2px 6px;
+}
+
+menubar > menuitem {
+    border-radius: 8px;
+    padding: 4px 10px;
+    color: @fr_text;
+}
+
+menubar > menuitem:hover {
+    background-color: @fr_hover;
+    box-shadow: none;
+    color: @fr_text;
+}
+
+menu,
+.menu,
+.context-menu {
+    background-color: @fr_surface;
+    color: @fr_text;
+    border: 1px solid @fr_border;
+    border-radius: 12px;
+    padding: 6px;
+}
+
+menu menuitem,
+.menu menuitem {
+    border-radius: 8px;
+    padding: 5px 10px;
+    min-height: 18px;
+}
+
+menu menuitem:hover,
+.menu menuitem:hover {
+    background-color: @fr_selected_bg;
+    color: @fr_selected_fg;
+}
+
+menu menuitem accelerator {
+    color: @fr_muted;
+}
+
+menu menuitem:hover accelerator {
+    color: alpha(@fr_selected_fg, 0.75);
+}
+
+window.popup,
+window.csd.popup decoration {
+    background-color: transparent;
+    border-radius: 12px;
+}
+
+popover,
+popover.background {
+    background-color: @fr_surface;
+    color: @fr_text;
+    border: 1px solid @fr_border;
+    border-radius: 14px;
+    box-shadow: 0 6px 18px @fr_shadow;
+    padding: 6px;
+}
+
+popover modelbutton {
+    border-radius: 8px;
+    padding: 4px 10px;
+}
+
+popover modelbutton:hover {
+    background-color: @fr_hover;
+}
+
+tooltip,
+tooltip.background {
+    background-color: @fr_selected_bg;
+    color: @fr_selected_fg;
+    border-radius: 8px;
+    border: none;
+    box-shadow: none;
+}
+
+tooltip * {
+    color: @fr_selected_fg;
+}
+
+/* ------------------------------------------------- notebooks (tab pills) */
+
+notebook {
+    background-color: transparent;
+}
+
+notebook > header {
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 4px;
+}
+
+notebook > header > tabs > tab {
+    border-radius: 999px;
+    border: none;
+    padding: 5px 14px;
+    margin: 2px;
+    color: @fr_muted;
+    background-color: transparent;
+    box-shadow: none;
+}
+
+notebook > header > tabs > tab:hover {
+    background-color: @fr_hover;
+    color: @fr_text;
+    box-shadow: none;
+}
+
+notebook > header > tabs > tab:checked {
+    background-color: @fr_selected_bg;
+    color: @fr_selected_fg;
+    box-shadow: none;
+}
+
+notebook > header > tabs > tab:checked label {
+    color: @fr_selected_fg;
+}
+
+notebook > stack:not(:only-child) {
+    background-color: @fr_surface;
+    border-radius: 14px;
+}
+
+notebook frame > border,
+frame > border {
+    border: 1px solid @fr_border;
+    border-radius: 12px;
+}
+
+notebook frame > label {
+    color: @fr_primary;
+    font-weight: 600;
+}
+
+/* ------------------------------------------------- lists */
+
+list,
+listbox,
+treeview.view {
+    background-color: @fr_surface;
+    color: @fr_text;
+}
+
+list row:hover,
+listbox row:hover {
+    background-color: @fr_hover;
+}
+
+list row:selected,
+listbox row:selected,
+treeview.view:selected {
+    background-color: @fr_selected_bg;
+    color: @fr_selected_fg;
+}
+
+/* ---------------------------------------------------- main window chrome */
+
+/* Toolbars float as rounded cards */
+#tbTop1,
+#tbTop2,
+#tbBottom1,
+#tbBottom2 {
+    background-color: @fr_surface;
+    background-image: none;
+    border: 1px solid @fr_border;
+    border-radius: 14px;
+    box-shadow: 0 2px 6px @fr_shadow;
+    padding: 3px 6px;
+    margin: 4px 8px;
+}
+
+#tbLeft1,
+#tbLeft2,
+#tbRight1,
+#tbRight2 {
+    background-color: @fr_surface;
+    background-image: none;
+    border: 1px solid @fr_border;
+    border-radius: 14px;
+    box-shadow: 0 2px 6px @fr_shadow;
+    padding: 6px 3px;
+    margin: 4px;
+}
+
+toolbar {
+    background-image: none;
+    border: none;
+}
+
+toolbar button,
+popover.toolbar button {
+    border-radius: 10px;
+    border-color: transparent;
+    background-color: transparent;
+    padding: 4px;
+    margin: 1px;
+}
+
+toolbar button:hover {
+    background-color: @fr_hover;
+    border-color: transparent;
+}
+
+toolbar button:checked,
+toolbar button:active,
+popover.toolbar button:checked {
+    background-color: @fr_checked_bg;
+    color: @fr_checked_fg;
+    border-color: transparent;
+    box-shadow: inset 0 0 0 1px @fr_checked_ring;
+}
+
+toolbar separator {
+    background-color: @fr_border;
+    margin: 4px 3px;
+}
+
+toolbar label {
+    color: @fr_text;
+}
+
+toolbar.editing {
+    border: 2px dashed @fr_primary;
+    border-radius: 14px;
+    box-shadow: inset 0 0 8px alpha(@fr_accent, 0.8);
+}
+
+/* Sidebar becomes a card with a segmented tab switch on top */
+#sidebar {
+    background-color: @fr_surface;
+    border: 1px solid @fr_border;
+    border-radius: 16px;
+    margin: 4px 0 6px 8px;
+    box-shadow: 0 2px 6px @fr_shadow;
+}
+
+#sidebar .inline-toolbar {
+    background-color: transparent;
+    border: none;
+    padding: 6px;
+}
+
+#bxSidebarTopActions {
+    background-color: @fr_surface_alt;
+    border-radius: 999px;
+    padding: 3px;
+}
+
+#bxSidebarTopActions > button {
+    border: none;
+    border-radius: 999px;
+    background-color: transparent;
+    padding: 4px 12px;
+    margin: 0;
+    box-shadow: none;
+}
+
+#bxSidebarTopActions > button:hover {
+    background-color: @fr_hover;
+}
+
+#bxSidebarTopActions > button:checked {
+    background-color: @fr_selected_bg;
+    color: @fr_selected_fg;
+}
+
+#buttonCloseSidebar {
+    border-radius: 999px;
+    border: 1px solid @fr_border;
+    background-color: @fr_surface;
+    padding: 4px;
+}
+
+#sidebarContents,
+#sidebarContents scrolledwindow,
+#sidebarContents viewport,
+#sidebarContents treeview.view {
+    background-color: transparent;
+}
+
+#sidebar toolbar {
+    background-color: transparent;
+    border-top: 1px solid @fr_border;
+    padding: 4px;
+}
+
+paned > separator {
+    background-color: transparent;
+    background-image: none;
+    min-width: 6px;
+}
+
+/* Search bar */
+#searchBar,
+#searchToolbar {
+    background-color: @fr_bg;
+    border: none;
+    box-shadow: none;
+}
+
+#searchBar button {
+    border-radius: 999px;
+}
+
+#searchTextField {
+    border-radius: 999px;
+}
+
+/* Status bar */
+#statusbar {
+    background-color: @fr_bg;
+    padding: 2px 10px;
+}
+
+#statusbar label {
+    color: @fr_muted;
+}
+
+/* ---------------------------------------------------- floating toolbox */
+
+#floatingToolbox > box,
+#pdfFloatingToolGrid {
+    background-color: @fr_surface;
+    border: 1px solid @fr_border;
+    border-radius: 18px;
+    box-shadow: 0 6px 18px @fr_shadow;
+}
+
+#floatingToolbox button,
+#pdfFloatingToolGrid button,
+window.darkMode #floatingToolbox button,
+window.darkMode #pdfFloatingToolGrid button {
+    background-color: transparent;
+    border: none;
+    border-radius: 12px;
+}
+
+#floatingToolbox button:hover,
+#pdfFloatingToolGrid button:hover {
+    background-color: @fr_hover;
+    box-shadow: none;
+}
+
+#floatingToolbox button:checked,
+window.darkMode #floatingToolbox button:checked {
+    background-color: @fr_checked_bg;
+    border-color: transparent;
+    box-shadow: inset 0 0 0 1px @fr_checked_ring;
+}
+
+window.darkMode #floatingToolbox > box,
+window.darkMode #pdfFloatingToolGrid {
+    background-color: @fr_surface;
+    box-shadow: 0 6px 18px @fr_shadow;
+}
+
+/* ------------------------------------------------- text-editing overlays */
+
+/* Move / wrap-width handles of the text box under edition. The icon glyphs are drawn in
+   @fr_primary (teal / lime), so they need a surface-coloured background to stay visible.
+   No box-shadow here or on the format bar: these widgets move with the text box and GTK3 does
+   not repaint shadow areas outside their allocation, which leaves trails. */
+image.flying-icon {
+    background-color: @fr_surface;
+    border: 1px solid @fr_primary;
+}
+
+box.flying-icon.text-format-bar {
+    background-color: @fr_surface;
+    border: 1px solid @fr_border;
+    border-radius: 12px;
+    padding: 3px 6px;
+}
+
+box.text-format-bar button {
+    border-radius: 8px;
+}
+
+box.text-format-bar button:checked {
+    background-color: @fr_checked_bg;
+    color: @fr_checked_fg;
+}
+
+/* ------------------------------------------------------- welcome screen */
+
+.welcome-backdrop {
+    background-color: transparent;
+}
+
+.welcome-hero {
+    background-color: @fr_hero;
+    border-radius: 28px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+}
+
+.welcome-hero label {
+    color: @fr_hero_text;
+}
+
+.welcome-hero label.welcome-title {
+    font-size: 34px;
+    font-weight: 700;
+}
+
+.welcome-hero label.welcome-subtitle {
+    color: alpha(@fr_hero_text, 0.7);
+    font-size: 14px;
+}
+
+.welcome-hero label.welcome-section {
+    color: @fr_hero_accent;
+    font-weight: 600;
+    font-size: 12px;
+    letter-spacing: 1px;
+}
+
+.welcome-hero button.pill {
+    border-radius: 999px;
+    padding: 9px 22px;
+    font-weight: 600;
+    background-color: transparent;
+    color: @fr_hero_text;
+    border: 1.5px solid alpha(@fr_hero_text, 0.6);
+}
+
+.welcome-hero button.pill:hover {
+    background-color: alpha(@fr_hero_text, 0.1);
+}
+
+.welcome-hero button.pill.primary {
+    background-color: @fr_hero_accent;
+    color: #0B3A3A;
+    border-color: @fr_hero_accent;
+}
+
+.welcome-hero button.pill.primary label {
+    color: #0B3A3A;
+}
+
+.welcome-hero button.pill.primary:hover {
+    background-color: shade(@fr_hero_accent, 1.06);
+}
+
+.welcome-hero button.recent {
+    border-radius: 14px;
+    border: none;
+    background-color: alpha(@fr_hero_text, 0.06);
+    padding: 8px 14px;
+}
+
+.welcome-hero button.recent:hover {
+    background-color: alpha(@fr_hero_accent, 0.18);
+}
+
+.welcome-hero button.recent label.recent-path {
+    color: alpha(@fr_hero_text, 0.55);
+    font-size: 11px;
+}
+
+.welcome-hero button.close {
+    border-radius: 999px;
+    border: none;
+    background-color: alpha(@fr_hero_text, 0.08);
+    padding: 4px;
+}

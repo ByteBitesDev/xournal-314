@@ -9,6 +9,7 @@
 
 #include "model/CodeHighlighter.h"  // for availableLanguages
 #include "model/MathRenderer.h"     // for pdflatexPath
+#include "model/MediaRenderer.h"    // for manimProgramPath
 #include "util/Color.h"
 #include "util/gtk4_helper.h"
 #include "util/i18n.h"
@@ -144,6 +145,34 @@ MarkdownSettingsPanel::MarkdownSettingsPanel() {
     gtk_grid_attach(GTK_GRID(mathGrid), mathHint, 0, 4, 2, 1);
     gtk_box_append(box, mathGrid);
 
+    // Videos and Manim
+    gtk_box_append(box, sectionTitle(_("Videos and Manim")));
+    GtkWidget* mediaGrid = newGrid();
+    cbMedia = gtk_check_button_new_with_label(_("Show ![](clip.mp4) embeds and ```manim blocks as videos"));
+    gtk_grid_attach(GTK_GRID(mediaGrid), cbMedia, 0, 0, 2, 1);
+    gtk_grid_attach(GTK_GRID(mediaGrid), rowLabel(_("Manim command")), 0, 1, 1, 1);
+    entryManimCommand = gtk_entry_new();
+    gtk_widget_set_hexpand(entryManimCommand, true);
+    gtk_widget_set_tooltip_text(entryManimCommand,
+                                _("{file} {scene} {media} {quality} are replaced. The newest .mp4 written under {media} "
+                                  "is used. For ManimGL, e.g.: manimgl {file} {scene} -w --video_dir {media}"));
+    gtk_grid_attach(GTK_GRID(mediaGrid), entryManimCommand, 1, 1, 1, 1);
+    gtk_grid_attach(GTK_GRID(mediaGrid), rowLabel(_("Manim quality")), 0, 2, 1, 1);
+    comboManimQuality = gtk_combo_box_text_new();
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(comboManimQuality), "l", _("Low (480p, fast)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(comboManimQuality), "m", _("Medium (720p)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(comboManimQuality), "h", _("High (1080p)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(comboManimQuality), "p", _("2K"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(comboManimQuality), "k", _("4K"));
+    gtk_widget_set_halign(comboManimQuality, GTK_ALIGN_START);
+    gtk_grid_attach(GTK_GRID(mediaGrid), comboManimQuality, 1, 2, 1, 1);
+    labelManimStatus = gtk_label_new("");
+    gtk_label_set_wrap(GTK_LABEL(labelManimStatus), true);
+    gtk_label_set_xalign(GTK_LABEL(labelManimStatus), 0);
+    gtk_widget_add_css_class(labelManimStatus, "dim-label");
+    gtk_grid_attach(GTK_GRID(mediaGrid), labelManimStatus, 0, 3, 2, 1);
+    gtk_box_append(box, mediaGrid);
+
     // Shortcuts
     gtk_box_append(box, sectionTitle(_("Shortcuts (while editing a text box)")));
     buildShortcutList(box);
@@ -260,6 +289,18 @@ void MarkdownSettingsPanel::load(const MarkdownSettings& s) {
     gtk_check_button_set_active(GTK_CHECK_BUTTON(cbMath), s.mathEnabled);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(spinMathScale), s.mathScale);
     gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(textPreamble)), s.mathPreamble.c_str(), -1);
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(cbMedia), s.mediaEnabled);
+    gtk_entry_set_text(GTK_ENTRY(entryManimCommand), s.manimCommand.c_str());
+    const std::string manim = xoj::markdown::media::manimProgramPath(s.manimCommand);
+    const std::string mediaStatus =
+            manim.empty() ? std::string(_("Manim was not found: install it with \"pip install manim\" (Python), or "
+                                          "change the command."))
+                          : FS(_F("Manim scenes are rendered with {1}. Ctrl+click a video to play it in place.") %
+                               manim);
+    gtk_label_set_text(GTK_LABEL(labelManimStatus), mediaStatus.c_str());
+    if (!gtk_combo_box_set_active_id(GTK_COMBO_BOX(comboManimQuality), s.manimQuality.c_str())) {
+        gtk_combo_box_set_active_id(GTK_COMBO_BOX(comboManimQuality), "l");
+    }
     loadShortcuts(s.shortcuts);
 }
 
@@ -305,6 +346,13 @@ void MarkdownSettingsPanel::save(MarkdownSettings& s) const {
         gtk_text_buffer_get_bounds(buffer, &start, &end);
         auto text = xoj::util::OwnedCString::assumeOwnership(gtk_text_buffer_get_text(buffer, &start, &end, false));
         s.mathPreamble = text.get() ? text.get() : "";
+    }
+    s.mediaEnabled = gtk_check_button_get_active(GTK_CHECK_BUTTON(cbMedia));
+    if (std::string cmd = gtk_entry_get_text(GTK_ENTRY(entryManimCommand)); !cmd.empty()) {
+        s.manimCommand = cmd;
+    }
+    if (const gchar* q = gtk_combo_box_get_active_id(GTK_COMBO_BOX(comboManimQuality)); q) {
+        s.manimQuality = q;
     }
 
     s.shortcuts.clear();

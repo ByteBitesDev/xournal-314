@@ -58,6 +58,7 @@
 #include "model/Text.h"
 #include "model/XojPage.h"  // IWYU pragma: keep for XojPage
 #include "plugin/Plugin.h"
+#include "plugin/PluginIpcServer.h"
 #include "undo/InsertUndoAction.h"
 #include "util/GVariantTemplate.h"    // for makeGVariant
 #include "util/PathUtil.h"            // for clea...
@@ -4211,6 +4212,41 @@ static int applib_setFont(lua_State* L) {
     return 0;
 }
 
+/**
+ * Starts a TCP server bound to 127.0.0.1 for this plugin (one per plugin).
+ * A client must first send the returned token as a line; afterwards every line it sends is passed as string to the
+ * global function `callback`, and the string that function returns is sent back followed by a newline.
+ * The callback runs in the UI thread, so it may use the whole app.* API. Used by the ClaudeBridge (MCP) plugin.
+ *
+ * @param opts {callback:string, port:integer|nil} port 0 or nil picks a free port
+ * @return integer port, string token
+ *
+ * Example: local port, token = app.startIpcServer{callback = "onRequest"}
+ */
+static int applib_startIpcServer(lua_State* L) {
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+    lua_settop(L, 1);
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_getfield(L, 1, "callback");
+    lua_getfield(L, 1, "port");
+    const char* callback = luaL_checkstring(L, -2);
+    lua_Integer port = luaL_optinteger(L, -1, 0);
+    if (port < 0 || port > 65535) {
+        return luaL_error(L, "Invalid port %d", static_cast<int>(port));
+    }
+    if (plugin->getIpcServer()) {
+        return luaL_error(L, "An IPC server is already running for this plugin");
+    }
+    try {
+        plugin->setIpcServer(std::make_unique<PluginIpcServer>(plugin, callback, static_cast<uint16_t>(port)));
+    } catch (const std::exception& e) {
+        return luaL_error(L, "%s", e.what());
+    }
+    lua_pushinteger(L, plugin->getIpcServer()->getPort());
+    lua_pushstring(L, plugin->getIpcServer()->getToken().c_str());
+    return 2;
+}
+
 static const luaL_Reg applib[] = {
         {"msgbox", applib_msgbox},  // Todo(gtk4) remove this deprecated function
         {"openDialog", applib_openDialog},
@@ -4268,6 +4304,7 @@ static const luaL_Reg applib[] = {
         {"getFonts", applib_getFonts},
         {"getFont", applib_getFont},
         {"setFont", applib_setFont},
+        {"startIpcServer", applib_startIpcServer},
         // Placeholder
         // {"MSG_BT_OK", nullptr},
         {nullptr, nullptr}};

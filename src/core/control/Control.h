@@ -72,6 +72,7 @@ class XojPdfRectangle;
 class ActionDatabase;
 class NavigationHistory;
 class ShortcutManager;
+class XojPageView;
 
 class Control:
         public ToolListener,
@@ -202,6 +203,17 @@ public:
     /// Load the user's keyboard shortcuts. Call once all default shortcuts are registered.
     void initShortcuts();
     void showShortcutsDialog();
+
+    /// Lets the user choose a video file and places it on the current page (poster frame + linked video)
+    void insertVideo();
+    /**
+     * Places a video file (poster frame + linked video) on a page, as a floating selection (undoable).
+     * @param view The page; nullptr = the current page
+     * @param center Center of the poster in page coordinates; nullopt = center of the visible part of the page
+     * @return false if the video could not be read (an error was shown)
+     */
+    bool insertVideoFile(const fs::path& path, XojPageView* view = nullptr,
+                         std::optional<std::pair<double, double>> center = std::nullopt);
     ShortcutManager* getShortcutManager() const;
     void setFullscreen(bool enabled);
     void setShowSidebar(bool enabled);
@@ -571,6 +583,9 @@ private:
     std::unique_ptr<ActionDatabase> actionDB;
 
     std::unique_ptr<ShortcutManager> shortcutManager;
+
+    /// Folder of the document, published to the Markdown media renderer (relative video paths)
+    fs::path mediaDirectory;
     template <Action a>
     friend struct ActionProperties;
 

@@ -230,3 +230,31 @@ TEST(MarkdownText, unclosedMathBlock) {
     // Something after the closing $$: not a block
     EXPECT_TRUE(parse("$$\na\n$$ b").blocks.empty());
 }
+
+TEST(MarkdownText, videoEmbed) {
+    std::string s = "see ![a clip](clips/a.mp4) here";
+    auto p = parse(s);
+    ASSERT_EQ(p.embeds.size(), 1u);
+    const auto& e = p.embeds[0];
+    EXPECT_EQ(s.substr(e.start, e.end - e.start), "![a clip](clips/a.mp4)");
+    EXPECT_EQ(e.path, "clips/a.mp4");
+    EXPECT_EQ(e.alt, "a clip");
+    EXPECT_EQ(e.width, 0);
+    EXPECT_TRUE(flagsAt(p, s.find("![")) & EMBED);
+    EXPECT_FALSE(flagsAt(p, s.find("here")) & EMBED);
+    EXPECT_TRUE(p.links.empty());
+}
+
+TEST(MarkdownText, videoEmbedWidthAndAngleBrackets) {
+    auto p = parse("![demo|320](<my clip.MOV>)");
+    ASSERT_EQ(p.embeds.size(), 1u);
+    EXPECT_EQ(p.embeds[0].path, "my clip.MOV");
+    EXPECT_EQ(p.embeds[0].alt, "demo");
+    EXPECT_EQ(p.embeds[0].width, 320);
+}
+
+TEST(MarkdownText, imageEmbedIsNotVideo) {
+    auto p = parse("![pic](a.png)");
+    EXPECT_TRUE(p.embeds.empty());
+    EXPECT_EQ(p.links.size(), 1u);  // Still parsed as "!" + a link, as before
+}

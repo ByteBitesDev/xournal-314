@@ -366,6 +366,24 @@ void SettingsDialog::load() {
     loadCheckbox("cbRestoreLineWidthEnabled", settings->getRestoreLineWidthEnabled());
     loadCheckbox("cbStockIcons", settings->areStockIconsUsed());
     loadCheckbox("cbShowPageShadow", settings->isShowPageShadow());
+    loadCheckbox("cbFreshUi", settings->isFreshUi());
+    loadCheckbox("cbCanvasBackdrop", settings->isCanvasBackdrop());
+    loadCheckbox("cbShowWelcomeScreen", settings->isShowWelcomeScreen());
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(builder.get("spBackdropOpacity")), settings->getCanvasBackdropOpacity());
+    {
+        GtkFileChooser* fc = GTK_FILE_CHOOSER(builder.get("fcBackdropImage"));
+        GtkFileFilter* filter = gtk_file_filter_new();
+        gtk_file_filter_set_name(filter, _("Images"));
+        gtk_file_filter_add_pixbuf_formats(filter);
+        gtk_file_chooser_add_filter(fc, filter);
+        if (!settings->getCanvasBackdropImage().empty()) {
+            gtk_file_chooser_set_filename(fc, settings->getCanvasBackdropImage().c_str());
+        }
+        g_signal_connect(builder.get("btBackdropDefault"), "clicked", G_CALLBACK(+[](GtkButton*, gpointer fc) {
+                             gtk_file_chooser_unselect_all(GTK_FILE_CHOOSER(fc));
+                         }),
+                         fc);
+    }
     loadCheckbox("cbHideHorizontalScrollbar", settings->getScrollbarHideType() & SCROLLBAR_HIDE_HORIZONTAL);
     loadCheckbox("cbHideVerticalScrollbar", settings->getScrollbarHideType() & SCROLLBAR_HIDE_VERTICAL);
     loadCheckbox("cbDisableScrollbarFadeout", settings->isScrollbarFadeoutDisabled());
@@ -772,6 +790,16 @@ void SettingsDialog::save() {
     settings->setRestoreLineWidthEnabled(getCheckbox("cbRestoreLineWidthEnabled"));
     settings->setAreStockIconsUsed(getCheckbox("cbStockIcons"));
     settings->setShowPageShadow(getCheckbox("cbShowPageShadow"));
+    settings->setFreshUi(getCheckbox("cbFreshUi"));
+    settings->setCanvasBackdrop(getCheckbox("cbCanvasBackdrop"));
+    settings->setShowWelcomeScreen(getCheckbox("cbShowWelcomeScreen"));
+    settings->setCanvasBackdropOpacity(
+            gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(builder.get("spBackdropOpacity"))));
+    {
+        auto file = xoj::util::OwnedCString::assumeOwnership(
+                gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(builder.get("fcBackdropImage"))));
+        settings->setCanvasBackdropImage(file ? file.get() : "");
+    }
     settings->setPressureGuessingEnabled(getCheckbox("cbEnablePressureInference"));
     settings->setTouchDrawingEnabled(getCheckbox("cbTouchDrawing"));
     settings->setGtkTouchInertialScrollingEnabled(!getCheckbox("cbDisableGtkInertialScroll"));

@@ -2,6 +2,7 @@
 
 #include <cmath>  // for M_PI
 
+#include "gui/theme/FreshTheme.h"
 #include "util/raii/CairoWrappers.h"
 #include "util/raii/GObjectSPtr.h"
 
@@ -28,16 +29,35 @@ auto newGdkPixbuf(Color color, int size, bool circle, std::optional<Color> secon
 
     constexpr double PADDING = 1;
 
+    const auto* fresh = xoj::fresh::active();
+
     if (circle) {
         const double mid = .5 * size;
         const double radius = mid - PADDING;
         cairo_arc(cr.get(), mid, mid, radius, 0, 2 * M_PI);
+    } else if (fresh) {
+        // Fresh UI: rounded "squircle" swatch
+        const double r = 0.3 * size;
+        const double a = PADDING + 0.5, b = size - PADDING - 0.5;
+        cairo_new_sub_path(cr.get());
+        cairo_arc(cr.get(), b - r, a + r, r, -M_PI / 2, 0);
+        cairo_arc(cr.get(), b - r, b - r, r, 0, M_PI / 2);
+        cairo_arc(cr.get(), a + r, b - r, r, M_PI / 2, M_PI);
+        cairo_arc(cr.get(), a + r, a + r, r, M_PI, 3 * M_PI / 2);
+        cairo_close_path(cr.get());
     } else {
         cairo_rectangle(cr.get(), PADDING, PADDING, size - 2 * PADDING, size - 2 * PADDING);
     }
     cairo_fill_preserve(cr.get());
 
-    cairo_set_source_rgba(cr.get(), 0, 0, 0, 1);
+    auto setOutline = [&]() {
+        if (fresh) {
+            Util::cairo_set_source_rgbi(cr.get(), fresh->text, 0.35);
+        } else {
+            cairo_set_source_rgba(cr.get(), 0, 0, 0, 1);
+        }
+    };
+    setOutline();
     cairo_set_line_width(cr.get(), 1);
     cairo_stroke(cr.get());
 
@@ -51,7 +71,7 @@ auto newGdkPixbuf(Color color, int size, bool circle, std::optional<Color> secon
         cairo_arc(cr.get(), indicatorMid, indicatorMid, indicatorRadius, M_PI, M_PI / 2);
         cairo_fill_preserve(cr.get());
 
-        cairo_set_source_rgba(cr.get(), 0, 0, 0, 1);
+        setOutline();
         cairo_set_line_width(cr.get(), 1);
         cairo_stroke(cr.get());
     }

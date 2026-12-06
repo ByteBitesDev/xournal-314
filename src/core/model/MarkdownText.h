@@ -12,6 +12,8 @@
  * Blocks: # to ###### headings, - * + bullets, - [ ] / - [x] tasks, 1. numbered items, > quotes, > [!type] callouts,
  * --- *** ___ rules, ``` / ~~~ fenced code blocks with a language.
  * Math: $inline$ and $$display$$ (on one line, or as a block from a line starting with $$ to a line ending with $$).
+ * Media: ![alt](clip.mp4) video embeds (![alt|300](...) sets the width in points); ```manim code blocks are rendered by
+ * the renderer (MediaRenderer.h).
  *
  * @license GNU GPLv2 or later
  */
@@ -36,6 +38,7 @@ enum Flag : uint32_t {
     LINK = 1 << 5,
     SYNTAX = 1 << 6,  ///< Markup characters: hidden in Live Preview, dimmed on revealed lines
     MATH = 1 << 7,    ///< LaTeX math (the $ delimiters also have SYNTAX)
+    EMBED = 1 << 8,   ///< ![alt](video) embed (the whole span)
 };
 
 /// A byte range [start, end) of the raw text
@@ -66,6 +69,18 @@ struct MathSpan {
     bool display;    ///< $$...$$
     int block = -1;  ///< Index in Parsed::blocks if the formula is a math block (alone on its line(s))
 };
+
+/// A video embed ![alt](path): [start, end) is the whole span
+struct EmbedSpan {
+    size_t start;
+    size_t end;
+    std::string path;  ///< As written (may be relative to the document)
+    std::string alt;   ///< Without the size suffix
+    double width = 0;  ///< From ![alt|width](...), in points. 0: automatic
+};
+
+/// Is the path a video file (by its extension)?
+bool isVideoPath(std::string_view path);
 
 enum class LineKind {
     PLAIN,
@@ -111,6 +126,7 @@ struct Parsed {
     std::vector<Run> runs;
     std::vector<LinkRun> links;
     std::vector<MathSpan> math;  ///< In text order
+    std::vector<EmbedSpan> embeds;  ///< In text order
     std::vector<LineInfo> lines;
     std::vector<Block> blocks;
 };

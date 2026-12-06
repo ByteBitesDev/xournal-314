@@ -39,6 +39,7 @@
 #include "control/tools/ImageSizeSelection.h"       // for ImageSizeSelection
 #include "control/tools/InputHandler.h"             // for InputHandler
 #include "control/tools/LaserPointerHandler.h"      // for LaserPointerHandler
+#include "control/video/VideoPlaybackHandler.h"     // for VideoPlaybackHandler
 #include "control/tools/LinkHandler.h"              // for LinkHandler
 #include "control/tools/PdfElemSelection.h"         // for PdfElemSelection
 #include "control/tools/RectangleHandler.h"         // for RectangleHandler
@@ -60,6 +61,7 @@
 #include "model/LinkDestination.h"                  // for LinkDestination
 #include "model/PageRef.h"                          // for PageRef
 #include "model/Stroke.h"                           // for Stroke
+#include "model/Image.h"                            // for Image
 #include "model/TexImage.h"                         // for TexImage
 #include "model/Text.h"                             // for Text
 #include "model/XojPage.h"                          // for XojPage
@@ -264,6 +266,12 @@ void XojPageView::onMarkdownClick(const MarkdownHit& hit) {
                     });
             break;
         }
+        case Kind::VIDEO: {
+            const auto& a = hit.area;
+            auto rect = hit.text->getTransformation() * xoj::util::Rectangle<double>(a.x, a.y, a.width, a.height);
+            startVideo(fs::path(std::u8string(a.url.begin(), a.url.end())), rect, hit.text);
+            break;
+        }
     }
 }
 
@@ -303,7 +311,12 @@ void XojPageView::updateMarkdownLinkHover(double x, double y, bool controlDown) 
                 case xoj::markdown::HitArea::Kind::CODE_LANGUAGE:
                     tip = _("Ctrl+click to change the language of the code block");
                     break;
+                case xoj::markdown::HitArea::Kind::VIDEO:
+                    tip = _("Ctrl+click to play the video");
+                    break;
             }
+        } else if (findVideoAt(x, y)) {
+            tip = _("Ctrl+click to play the video");
         }
     }
     if (tip == cursor->getHoveredMarkdownLink()) {
@@ -347,6 +360,52 @@ void XojPageView::deleteLaserPointerHandler() {
     laserPointer.reset();
 }
 
+auto XojPageView::findVideoAt(double x, double y) const -> std::optional<VideoHit> {
+    std::shared_lock lock(*xournal->getControl()->getDocument());
+    const auto& layers = this->page->getLayers();
+    for (auto l = layers.rbegin(); l != layers.rend(); ++l) {
+        if (!(*l)->isVisible()) {
+            continue;
+        }
+        const auto& elements = (*l)->getElements();
+        for (auto e = elements.rbegin(); e != elements.rend(); ++e) {
+            if ((*e)->getType() != ELEMENT_IMAGE) {
+                continue;
+            }
+            const auto* img = static_cast<const Image*>(e->get());
+            if (img->hasVideo() && img->hasBoundingBoxContaining(x, y)) {
+                return VideoHit{*img->getVideoPath(), img->getBoundingBox(), img};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+void XojPageView::startVideo(const fs::path& path, const xoj::util::Rectangle<double>& rect, const Element* host) {
+    stopVideo();
+    auto handler = std::make_unique<VideoPlaybackHandler>(this, path, rect, host);
+    if (!handler->getError().empty()) {
+        std::string msg = handler->getError();
+        handler.reset();
+        XojMsgBox::showErrorToUser(xournal->getControl()->getGtkWindow(), msg);
+        return;
+    }
+    this->videoPlayback = std::move(handler);
+    // First, so the other overlays (text editor, selection, tool previews...) stay drawn above the video
+    this->overlayViews.insert(this->overlayViews.begin(), this->videoPlayback->createView(this));
+    flagDirtyRegion(Range(rect));
+}
+
+void XojPageView::stopVideo() {
+    if (!this->videoPlayback) {
+        return;
+    }
+    Range rg(this->videoPlayback->getRect());
+    eraseViewsOf(this->overlayViews, this->videoPlayback.get());
+    this->videoPlayback.reset();
+    flagDirtyRegion(rg);
+}
+
 auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
     if (currentSequenceDeviceId) {
         // An input sequence is already under way from another device
@@ -372,6 +431,29 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
     double zoom = xournal->getZoom();
     x /= zoom;
     y /= zoom;
+
+    // A video playing on this page gets the clicks inside it; a click elsewhere stops it. With a selection tool, only
+    // its control bar is the player's: a plain click on the picture stops playback and selects/moves the video.
+    const bool selectTool = isSelectToolType(h->getToolType());
+    if (this->videoPlayback) {
+        if (this->videoPlayback->contains(x, y) &&
+            (!selectTool || pos.isControlDown() || this->videoPlayback->isOnControls(x, y, zoom))) {
+            this->videoPlayback->onButtonPress(x, y, zoom);
+            return true;
+        }
+        stopVideo();
+    }
+    // Ctrl+click (any tool) or a click with the play tool on a video plays it in place
+    if (pos.isControlDown() || h->getToolType() == TOOL_PLAY_OBJECT) {
+        if (auto video = findVideoAt(x, y); video) {
+            startVideo(video->path, video->rect, video->element);
+            return true;
+        }
+        if (auto hit = findMarkdownHit(x, y); hit && hit->area.kind == xoj::markdown::HitArea::Kind::VIDEO) {
+            onMarkdownClick(*hit);
+            return true;
+        }
+    }
 
     if (pos.isControlDown()) {
         // Ctrl+click on a Markdown link, checkbox or code language of a Text element
@@ -695,6 +777,11 @@ auto XojPageView::onMotionNotifyEvent(const PositionInputData& pos) -> bool {
     ToolHandler* h = xournal->getControl()->getToolHandler();
     auto* pdfToolbox = this->xournal->getControl()->getWindow()->getPdfToolbox();
 
+    if (this->videoPlayback && this->videoPlayback->isDragging()) {
+        this->videoPlayback->onMotion(x, y, zoom);
+        return true;
+    }
+
     updateMarkdownLinkHover(x, y, pos.isControlDown());
 
     if (this->inputHandler && this->inputHandler->onMotionNotifyEvent(pos, zoom)) {
@@ -834,6 +921,11 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
 
     Control* control = xournal->getControl();
 
+    if (this->videoPlayback && this->videoPlayback->isDragging()) {
+        this->videoPlayback->onButtonRelease(pos.x / zoom, pos.y / zoom, zoom);
+        return true;
+    }
+
     if (this->inputHandler) {
         double zoom = xournal->getZoom();
         this->inputHandler->onButtonReleaseEvent(pos, zoom);
@@ -953,6 +1045,16 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
 }
 
 auto XojPageView::onKeyPressEvent(const KeyEvent& event) -> bool {
+    if (this->videoPlayback && !this->textEditor) {
+        if (event.keyval == GDK_KEY_Escape) {
+            stopVideo();
+            return true;
+        }
+        if (this->videoPlayback->onKeyPress(event)) {
+            return true;
+        }
+    }
+
     if (this->textEditor) {
         if (this->textEditor->onKeyPressEvent(event)) {
             return true;

@@ -418,6 +418,12 @@ void LoadHandler::setImageAttachment(const fs::path& filename) {
     }
 }
 
+void LoadHandler::setImageVideo(const fs::path& filename) {
+    xoj_assert(this->image);
+    this->image->setVideoPath(filename.is_relative() ? fs::path{this->xournalFilepath}.remove_filename() / filename :
+                                                       filename);
+}
+
 void LoadHandler::finalizeImage() {
     xoj_assert(this->image);
 

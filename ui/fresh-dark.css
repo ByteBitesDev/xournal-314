@@ -1,0 +1,22 @@
+/* Fresh UI theme: dark colour tokens (deep-teal surfaces, lime accents).
+ * Loaded before fresh.css; swapped with fresh-light.css by MainWindow::updateColorscheme(). */
+
+@define-color fr_bg #082E2E;
+@define-color fr_surface #0E3D3C;
+@define-color fr_surface_alt #134A48;
+@define-color fr_accent #D8EE8A;
+@define-color fr_primary #D8EE8A;
+@define-color fr_on_primary #0B3A3A;
+@define-color fr_text #EAF4D8;
+@define-color fr_muted #9DB8AE;
+@define-color fr_border #1F5755;
+@define-color fr_hover #185453;
+@define-color fr_checked_bg #1F6360;
+@define-color fr_checked_fg #D8EE8A;
+@define-color fr_checked_ring #D8EE8A;
+@define-color fr_shadow rgba(0, 0, 0, 0.35);
+@define-color fr_selected_bg #D8EE8A;
+@define-color fr_selected_fg #0B3A3A;
+@define-color fr_hero #051F1F;
+@define-color fr_hero_text #EAF4D8;
+@define-color fr_hero_accent #D8EE8A;

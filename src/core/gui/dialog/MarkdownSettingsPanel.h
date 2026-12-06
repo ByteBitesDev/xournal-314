@@ -44,6 +44,10 @@ private:
     GtkWidget* cbMath = nullptr;
     GtkWidget* spinMathScale = nullptr;
     GtkWidget* textPreamble = nullptr;  ///< GtkTextView
+    GtkWidget* cbMedia = nullptr;
+    GtkWidget* entryManimCommand = nullptr;
+    GtkWidget* comboManimQuality = nullptr;
+    GtkWidget* labelManimStatus = nullptr;
 
     xoj::util::GObjectSPtr<GtkListStore> shortcutStore;
 };

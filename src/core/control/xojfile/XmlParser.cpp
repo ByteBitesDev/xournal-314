@@ -490,18 +490,21 @@ void XmlParser::parseImageTag(const XmlParserHelper::AttributeMap& attributeMap)
     if (const auto matrix = getMatrix(attributeMap); matrix) {
         // File format version >= 5. Single attribute with the transformation matrix
         this->builder.addImage(matrix.value());
-        return;
+    } else {
+        // Legacy code - to open file version <= 4
+        const auto left = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::LEFT_POS_STR, attributeMap);
+        const auto top = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::TOP_POS_STR, attributeMap);
+        const auto right = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::RIGHT_POS_STR, attributeMap);
+        const auto bottom = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::BOTTOM_POS_STR, attributeMap);
+
+        auto size = getNaturalSize(attributeMap);
+
+        this->builder.addImageLegacy(left, top, right, bottom, size);
     }
 
-    // Legacy code - to open file version <= 4
-    const auto left = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::LEFT_POS_STR, attributeMap);
-    const auto top = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::TOP_POS_STR, attributeMap);
-    const auto right = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::RIGHT_POS_STR, attributeMap);
-    const auto bottom = XmlParserHelper::getAttribMandatory<double>(xoj::xml_attrs::BOTTOM_POS_STR, attributeMap);
-
-    auto size = getNaturalSize(attributeMap);
-
-    this->builder.addImageLegacy(left, top, right, bottom, size);
+    if (auto video = XmlParserHelper::getAttrib<fs::path>(xoj::xml_attrs::VIDEO_STR, attributeMap); video) {
+        this->builder.setImageVideo(*video);
+    }
 }
 
 void XmlParser::parseImageText(std::string_view text) {

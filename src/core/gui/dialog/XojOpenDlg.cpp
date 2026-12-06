@@ -189,6 +189,33 @@ void xoj::OpenDlg::showOpenImageDialog(GtkWindow* parent, Settings* settings, bo
     popup.showNative(parent);
 }
 
+void xoj::OpenDlg::showOpenVideoDialog(GtkWindow* parent, Settings* settings, std::function<void(fs::path)> callback) {
+    auto popup = xoj::popup::PopupWindowWrapper<FileDlg>(
+            FileDlg::Type::FILE, _("Choose video file"), [cb = std::move(callback), settings](fs::path p, bool) {
+                if (auto folder = p.parent_path(); !folder.empty()) {
+                    settings->setLastImagePath(folder);
+                }
+                cb(std::move(p));
+            });
+
+    auto* fc = popup.getPopup()->getFileChooser();
+
+    GtkFileFilter* filter = gtk_file_filter_new();
+    gtk_file_filter_set_name(filter, _("Videos"));
+    for (const char* pattern: {"*.mp4", "*.m4v", "*.webm", "*.mkv", "*.mov", "*.avi", "*.ogv", "*.gif", "*.mpg",
+                               "*.MP4", "*.MOV", "*.MKV", "*.WEBM", "*.AVI"}) {
+        gtk_file_filter_add_pattern(filter, pattern);
+    }
+    gtk_file_chooser_add_filter(fc, filter);
+    xoj::addFilterAllFiles(fc);
+
+    if (!settings->getLastImagePath().empty()) {
+        gtk_file_chooser_set_current_folder(fc, Util::toGFile(settings->getLastImagePath()).get(), nullptr);
+    }
+
+    popup.showNative(parent);
+}
+
 void xoj::OpenDlg::showMultiFormatDialog(GtkWindow* parent, std::vector<std::string> formats,
                                          std::function<void(fs::path)> callback) {
     auto popup = xoj::popup::PopupWindowWrapper<FileDlg>(FileDlg::Type::FILE, _("Open file"), std::move(callback));

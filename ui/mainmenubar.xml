@@ -581,6 +581,10 @@
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;i</attribute>
     </item>
     <item>
+     <attribute name="label" translatable="yes">_Video…</attribute>
+     <attribute name="action">win.insert-video</attribute>
+    </item>
+    <item>
      <attribute name="label" translatable="yes">_Default Tool</attribute>
      <attribute name="action">win.select-default-tool</attribute>
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;d</attribute>

@@ -176,6 +176,7 @@ private:
     bool maximized = false;
     bool darkMode = false;
     bool modifiedGtkSettingsTheme = false;
+    int appliedFreshState = -1;  ///< fork: last applied Fresh UI (bit 0) / dark (bit 1) state, -1 = none yet
 
     ToolbarWidgetArray toolbarWidgets;
 

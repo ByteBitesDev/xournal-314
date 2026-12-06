@@ -1,6 +1,9 @@
 #include "MainWindow.h"
 
+#include <optional>
 #include <regex>
+#include <utility>
+#include <vector>
 
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for gdk_pixbuf_new_fr...
 #include <gdk/gdk.h>                // for gdk_screen_get_de...
@@ -16,9 +19,12 @@
 #include "control/layer/LayerController.h"              // for LayerController
 #include "control/settings/Settings.h"                  // for Settings
 #include "control/settings/SettingsEnums.h"             // for SCROLLBAR_HIDE_HO...
+#include "control/video/VideoEngine.h"                  // for isVideoFile, available
 #include "control/zoom/ZoomControl.h"                   // for ZoomControl
 #include "gui/FloatingToolbox.h"                        // for FloatingToolbox
 #include "gui/GladeGui.h"                               // for GladeGui
+#include "gui/Layout.h"                                 // for Layout
+#include "gui/PageView.h"                               // for XojPageView
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                              // for SearchBar
 #include "gui/inputdevices/InputEvents.h"               // for INPUT_DEVICE_TOUC...
@@ -31,6 +37,7 @@
 #include "gui/toolbarMenubar/model/ToolbarModel.h"      // for ToolbarModel
 #include "gui/widgets/SpinPageAdapter.h"                // for SpinPageAdapter
 #include "gui/widgets/XournalWidget.h"                  // for gtk_xournal_get_l...
+#include "model/Document.h"                             // for Document
 #include "util/GListView.h"                             // for GListView, GListV...
 #include "util/GtkUtil.h"                               // for getWidgetDPI
 #include "util/PathUtil.h"                              // for getConfigFile
@@ -47,6 +54,7 @@
 #include "XournalView.h"         // for XournalView
 #include "config-dev.h"          // for TOOLBAR_CONFIG
 #include "filesystem.h"          // for path, exists
+#include "theme/FreshTheme.h"    // for applyStyle
 
 #ifdef __APPLE__
 // the following header file contains a definition of struct Point that conflicts with model/Point.h
@@ -251,16 +259,24 @@ void MainWindow::updateColorscheme() {
         const auto darkColorIcons = (uiPath / "iconsColor-dark");
         const auto lightLucideIcons = (uiPath / "iconsLucide-light");
         const auto darkLucideIcons = (uiPath / "iconsLucide-dark");
+        const auto lightFreshIcons = (uiPath / "iconsFresh-light");
+        const auto darkFreshIcons = (uiPath / "iconsFresh-dark");
 
         // icon load order from lowest priority to highest priority
         std::vector<fs::path> iconLoadOrder = {};
-        const auto chosenTheme = control->getSettings()->getIconTheme();
+        // The Fresh UI style always uses its retinted icons; the icon theme setting applies to the classic look.
+        const auto chosenTheme =
+                control->getSettings()->isFreshUi() ? ICON_THEME_FRESH : control->getSettings()->getIconTheme();
         switch (chosenTheme) {
             case ICON_THEME_COLOR:
                 iconLoadOrder = {darkLucideIcons, lightLucideIcons, darkColorIcons, lightColorIcons};
                 break;
             case ICON_THEME_LUCIDE:
                 iconLoadOrder = {darkColorIcons, lightColorIcons, darkLucideIcons, lightLucideIcons};
+                break;
+            case ICON_THEME_FRESH:
+                iconLoadOrder = {darkColorIcons,  lightColorIcons, darkLucideIcons,
+                                 lightLucideIcons, darkFreshIcons,  lightFreshIcons};
                 break;
             default:
                 g_message("Unknown icon theme!");
@@ -274,6 +290,21 @@ void MainWindow::updateColorscheme() {
 
         for (auto& p: iconLoadOrder) {
             gtk_icon_theme_prepend_search_path(gtk_icon_theme_get_default(), char_cast(p.u8string().c_str()));
+        }
+    }
+
+    {
+        const bool fresh = control->getSettings()->isFreshUi();
+        xoj::fresh::applyStyle(this->getGladeSearchPath()->getFirstSearchPath(), fresh, this->darkMode);
+        const int state = (fresh ? 1 : 0) | (this->darkMode ? 2 : 0);
+        if (this->appliedFreshState >= 0 && state != this->appliedFreshState) {
+            // Cairo-drawn colour swatches and previews depend on the theme
+            this->reloadToolbars();
+            gtk_widget_queue_draw(this->sidebarWidget.get());
+        }
+        this->appliedFreshState = state;
+        if (this->xournal) {
+            gtk_widget_queue_draw(this->xournal->getWidget());
         }
     }
 
@@ -373,8 +404,65 @@ void MainWindow::dragDataRecived(GtkWidget* widget, GdkDragContext* dragContext,
 
     gchar** uris = gtk_selection_data_get_uris(data);
     if (uris) {
+        // Video files are placed as video posters at the drop point (GIFs stay images)
+        auto videoPathOf = [](const char* uri) -> std::optional<fs::path> {
+            xoj::util::GObjectSPtr<GFile> file(g_file_new_for_uri(uri), xoj::util::adopt);
+            auto localPath = xoj::util::OwnedCString::assumeOwnership(g_file_get_path(file.get()));
+            if (!localPath) {
+                return std::nullopt;
+            }
+            fs::path p = fs::u8path(localPath.get());
+            auto ext = StringUtils::toLowerCase(std::string(char_cast(p.extension().u8string())));
+            if (!xoj::video::isVideoFile(p) || ext == ".gif") {
+                return std::nullopt;
+            }
+            return p;
+        };
+        std::vector<fs::path> videos;
+        for (int i = 0; uris[i] != nullptr; i++) {
+            if (auto p = videoPathOf(uris[i]); p) {
+                videos.emplace_back(std::move(*p));
+            }
+        }
+        if (!videos.empty()) {
+            // Drop point -> page and page coordinates
+            size_t pageNo = npos;
+            std::optional<std::pair<double, double>> center;
+            int wx = 0, wy = 0;
+            XournalView* xournal = win->getXournal();
+            if (gtk_widget_translate_coordinates(widget, xournal->getWidget(), x, y, &wx, &wy)) {
+                if (XojPageView* view = xournal->getLayout()->getPageViewAt(wx, wy); view) {
+                    const double zoom = xournal->getZoom();
+                    const auto p = view->getPixelPosition();
+                    center = std::make_pair((wx - p.x) / zoom, (wy - p.y) / zoom);
+                    pageNo = win->control->getDocument()->indexOf(view->getPage());
+                }
+            }
+            // Deferred: not inside the drag-and-drop signal handler (error dialogs, page switch)
+            Util::execInUiThread([win, videos = std::move(videos), pageNo, center]() {
+                Control* ctrl = win->control;
+                if (!xoj::video::available()) {
+                    XojMsgBox::showErrorToUser(ctrl->getGtkWindow(),
+                                               _("Video support is not available: this build has no GStreamer, or "
+                                                 "GStreamer could not be initialised."));
+                    return;
+                }
+                XojPageView* view = pageNo != npos ? win->getXournal()->getViewFor(pageNo) : nullptr;
+                auto c = view ? center : std::nullopt;
+                for (const auto& path: videos) {
+                    if (ctrl->insertVideoFile(path, view, c) && c) {
+                        c->first += 24;  // Several files: cascade them
+                        c->second += 24;
+                    }
+                }
+            });
+        }
+
         for (int i = 0; uris[i] != nullptr && i < 3; i++) {
             const char* uri = uris[i];
+            if (videoPathOf(uri)) {
+                continue;
+            }
 
             GCancellable* cancel = g_cancellable_new();
             auto cancelTimeout = g_timeout_add(3000, xoj::util::wrap_for_once_v<cancellable_cancel>, cancel);

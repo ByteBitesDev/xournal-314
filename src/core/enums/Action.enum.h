@@ -178,6 +178,9 @@ enum class Action : size_t {
     // Miscellaneous
     POSITION_HIGHLIGHTING,
 
+    // Fork: videos on pages
+    INSERT_VIDEO,
+
     // Keep this last value
     ENUMERATOR_COUNT
 };

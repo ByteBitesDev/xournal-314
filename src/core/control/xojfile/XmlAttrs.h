@@ -64,6 +64,7 @@ constexpr auto LEFT_POS_STR = u8"left";      // also in teximage
 constexpr auto TOP_POS_STR = u8"top";        // also in teximage
 constexpr auto RIGHT_POS_STR = u8"right";    // also in teximage
 constexpr auto BOTTOM_POS_STR = u8"bottom";  // also in teximage
+constexpr auto VIDEO_STR = u8"video";          // fork extension: linked video, the image is its poster frame
 
 // teximage
 constexpr auto TEXT_STR = u8"text";

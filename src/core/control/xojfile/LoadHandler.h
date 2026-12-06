@@ -111,6 +111,7 @@ private:
     void addImage(xoj::util::Matrix matrix) override;
     void setImageData(std::string data) override;
     void setImageAttachment(const fs::path& filename) override;
+    void setImageVideo(const fs::path& filename) override;
     void finalizeImage() override;
     void addTexImageLegacy(double left, double top, double right, double bottom, std::string text,
                            std::optional<xoj::util::Size<double>> size) override;

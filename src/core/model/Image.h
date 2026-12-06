@@ -22,6 +22,8 @@
 
 #include "util/raii/CairoWrappers.h"
 
+#include "filesystem.h"
+
 #include "RectangularElement.h"
 
 class ObjectInputStream;
@@ -73,6 +75,11 @@ public:
 
     [[maybe_unused]] GdkPixbufFormat* getImageFormat() const;
 
+    /// Linked video: the image is then the video's poster frame (fork extension, saved as `video="..."`)
+    inline const std::optional<fs::path>& getVideoPath() const { return videoPath; }
+    inline bool hasVideo() const { return videoPath.has_value(); }
+    void setVideoPath(std::optional<fs::path> path) { videoPath = std::move(path); }
+
 public:
     // Serialize interface
     void serialize(ObjectOutputStream& out) const override;
@@ -89,4 +96,7 @@ private:
     mutable GdkPixbufFormat* format = nullptr;
 
     std::string data;
+
+    /// Absolute path of the linked video, if this image is a video poster
+    std::optional<fs::path> videoPath;
 };

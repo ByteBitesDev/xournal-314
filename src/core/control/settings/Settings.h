@@ -255,6 +255,18 @@ public:
     void setShowPageShadow(bool showPageShadow);
     bool isShowPageShadow() const;
 
+    // Fresh UI theme (fork): lime/teal CSS theme, canvas backdrop image and welcome screen
+    void setFreshUi(bool enabled);
+    bool isFreshUi() const;
+    void setCanvasBackdrop(bool enabled);
+    bool isCanvasBackdrop() const;
+    void setCanvasBackdropOpacity(int percent);
+    int getCanvasBackdropOpacity() const;
+    void setCanvasBackdropImage(const std::string& path);
+    const std::string& getCanvasBackdropImage() const;
+    void setShowWelcomeScreen(bool show);
+    bool isShowWelcomeScreen() const;
+
     void setPresentationMode(bool presentationMode);
     bool isPresentationMode() const;
 
@@ -858,6 +870,13 @@ private:
      *  Show shadow behind pages
      */
     bool showPageShadow{};
+
+    /// Fresh UI theme (fork)
+    bool freshUi = true;
+    bool canvasBackdrop = true;
+    int canvasBackdropOpacity = 12;  ///< percent
+    std::string canvasBackdropImage;  ///< empty: bundled quilt image
+    bool showWelcomeScreen = true;
 
     /**
      *  Sets presentation mode

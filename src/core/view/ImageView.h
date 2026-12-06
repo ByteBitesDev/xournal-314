@@ -11,6 +11,10 @@
 
 #pragma once
 
+#include <cairo.h>
+
+#include "util/Rectangle.h"
+
 #include "View.h"
 
 class Image;
@@ -24,6 +28,9 @@ public:
      * Draws an Image element
      */
     void draw(const Context& ctx) const override;
+
+    /// Round "play" badge centered in the given rectangle (page coordinates)
+    static void drawPlayBadge(cairo_t* cr, const xoj::util::Rectangle<double>& rect);
 
 private:
     const Image* image;
