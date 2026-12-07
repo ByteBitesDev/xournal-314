@@ -40,6 +40,9 @@
 #include "control/tools/InputHandler.h"             // for InputHandler
 #include "control/tools/LaserPointerHandler.h"      // for LaserPointerHandler
 #include "control/video/VideoPlaybackHandler.h"     // for VideoPlaybackHandler
+#include "control/web/WebHandoff.h"                 // for openInBrowser
+#include "control/web/WebLiveHandler.h"             // for WebLiveHandler
+#include "control/web/WebViewHost.h"                // for available
 #include "control/tools/LinkHandler.h"              // for LinkHandler
 #include "control/tools/PdfElemSelection.h"         // for PdfElemSelection
 #include "control/tools/RectangleHandler.h"         // for RectangleHandler
@@ -315,6 +318,8 @@ void XojPageView::updateMarkdownLinkHover(double x, double y, bool controlDown) 
                     tip = _("Ctrl+click to play the video");
                     break;
             }
+        } else if (findWebAt(x, y)) {
+            tip = _("Ctrl+click to open the web page");
         } else if (findVideoAt(x, y)) {
             tip = _("Ctrl+click to play the video");
         }
@@ -381,8 +386,80 @@ auto XojPageView::findVideoAt(double x, double y) const -> std::optional<VideoHi
     return std::nullopt;
 }
 
+auto XojPageView::findWebAt(double x, double y) const -> const Image* {
+    std::shared_lock lock(*xournal->getControl()->getDocument());
+    const auto& layers = this->page->getLayers();
+    for (auto l = layers.rbegin(); l != layers.rend(); ++l) {
+        if (!(*l)->isVisible()) {
+            continue;
+        }
+        const auto& elements = (*l)->getElements();
+        for (auto e = elements.rbegin(); e != elements.rend(); ++e) {
+            if ((*e)->getType() != ELEMENT_IMAGE) {
+                continue;
+            }
+            const auto* img = static_cast<const Image*>(e->get());
+            if (img->hasWeb() && img->hasBoundingBoxContaining(x, y)) {
+                return img;
+            }
+        }
+    }
+    return nullptr;
+}
+
+void XojPageView::startWeb(const Image* host) {
+    stopVideo();
+    VideoPlaybackHandler::stopActive();
+    endWeb();
+    if (!xoj::web::available()) {
+        // No embedded browser in this build: the page opens in the default browser, with its saved state
+        if (const auto& url = host->getWebUrl(); url) {
+            xoj::web::openInBrowser(xournal->getControl()->getGtkWindow(), *url, host->getWebState());
+        }
+        return;
+    }
+    auto handler = std::make_unique<WebLiveHandler>(this, host);
+    if (!handler->getError().empty()) {
+        std::string msg = handler->getError();
+        handler.reset();
+        XojMsgBox::showErrorToUser(xournal->getControl()->getGtkWindow(), msg);
+        return;
+    }
+    this->webLive = std::move(handler);
+    // Last, so the navigation bar is drawn above the other overlays
+    this->overlayViews.emplace_back(this->webLive->createView(this));
+    const double m = 40 / std::max(xournal->getZoom(), 1e-3);
+    Range rg(this->webLive->getRect());
+    rg.addPadding(m);
+    flagDirtyRegion(rg);
+}
+
+void XojPageView::stopWeb(bool keepScreenshot) {
+    if (!this->webLive) {
+        return;
+    }
+    if (keepScreenshot) {
+        this->webLive->finish(true);  // May delete the handler, through endWeb()
+    } else {
+        endWeb();
+    }
+}
+
+void XojPageView::endWeb() {
+    if (!this->webLive) {
+        return;
+    }
+    const double m = 40 / std::max(xournal->getZoom(), 1e-3);
+    Range rg(this->webLive->getRect());
+    rg.addPadding(m);
+    eraseViewsOf(this->overlayViews, this->webLive.get());
+    this->webLive.reset();
+    flagDirtyRegion(rg);
+}
+
 void XojPageView::startVideo(const fs::path& path, const xoj::util::Rectangle<double>& rect, const Element* host) {
     stopVideo();
+    WebLiveHandler::stopActive();
     auto handler = std::make_unique<VideoPlaybackHandler>(this, path, rect, host);
     if (!handler->getError().empty()) {
         std::string msg = handler->getError();
@@ -434,6 +511,19 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
 
     // A video playing on this page gets the clicks inside it; a click elsewhere stops it. With a selection tool, only
     // its control bar is the player's: a plain click on the picture stops playback and selects/moves the video.
+    // A live web box gets the clicks on its navigation bar (those on the page itself go to the browser window); a
+    // click elsewhere ends it
+    if (this->webLive && !this->webLive->isClosing()) {
+        if (this->webLive->isOnBar(x, y, zoom)) {
+            this->webLive->onButtonPress(x, y, zoom);  // May delete the handler
+            return true;
+        }
+        if (this->webLive->contains(x, y)) {
+            return true;  // The browser window is not shown yet
+        }
+        stopWeb(true);
+    }
+
     const bool selectTool = isSelectToolType(h->getToolType());
     if (this->videoPlayback) {
         if (this->videoPlayback->contains(x, y) &&
@@ -445,6 +535,10 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
     }
     // Ctrl+click (any tool) or a click with the play tool on a video plays it in place
     if (pos.isControlDown() || h->getToolType() == TOOL_PLAY_OBJECT) {
+        if (const Image* web = findWebAt(x, y); web) {
+            startWeb(web);
+            return true;
+        }
         if (auto video = findVideoAt(x, y); video) {
             startVideo(video->path, video->rect, video->element);
             return true;
@@ -1045,6 +1139,10 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
 }
 
 auto XojPageView::onKeyPressEvent(const KeyEvent& event) -> bool {
+    if (this->webLive && !this->textEditor && event.keyval == GDK_KEY_Escape) {
+        stopWeb(true);
+        return true;
+    }
     if (this->videoPlayback && !this->textEditor) {
         if (event.keyval == GDK_KEY_Escape) {
             stopVideo();

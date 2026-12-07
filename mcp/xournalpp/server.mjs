@@ -492,6 +492,27 @@ const tools = [
     handler: passthrough("add_image"),
   },
   {
+    name: "add_web",
+    description: "Add a web box: a web page placed on the page (YouTube, Desmos, any site). It shows a preview " +
+      "picture of the page (taken in the background a few seconds after insertion); the user Ctrl+clicks it to use " +
+      "the page live, and what they do there (scroll, video time, form fields, Desmos graph) is saved in the file. " +
+      "x/y is the top-left corner in page points. Undoable.",
+    inputSchema: {
+      type: "object",
+      required: ["url", "x", "y"],
+      properties: {
+        page: pageProp, layer: layerProp,
+        url: { type: "string", description: "Web address (https:// is added if missing; file:// works too)." },
+        x: { type: "number" }, y: { type: "number" },
+        width: { type: "number", description: "Box width in points. Default 320." },
+        height: { type: "number", description: "Box height in points. Default width × 10/16." },
+        viewportWidth: { type: "integer", description: "Page layout width in CSS pixels. Default 1024; the " +
+          "viewport height follows the box shape." },
+      },
+    },
+    handler: passthrough("add_web"),
+  },
+  {
     name: "add_link",
     description: "Add a clickable link text box at x/y (page points). Undoable.",
     inputSchema: {

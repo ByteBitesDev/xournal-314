@@ -1137,6 +1137,11 @@ struct ActionProperties<Action::INSERT_VIDEO> {
 };
 
 template <>
+struct ActionProperties<Action::INSERT_WEB> {
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->insertWeb(); }
+};
+
+template <>
 struct ActionProperties<Action::POSITION_HIGHLIGHTING> {
     using state_type = bool;
     static state_type initialState(Control* ctrl) { return ctrl->getSettings()->isHighlightPosition(); }

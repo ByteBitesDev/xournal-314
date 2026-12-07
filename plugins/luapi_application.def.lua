@@ -482,6 +482,23 @@ function app.getTexts(type) end
 --- }
 function app.addLinks(opts) end
 
+--- Adds a web box (a live web page, shown as a picture of it until it is Ctrl+clicked) to the current layer of the
+--- current page (undoable). Its placeholder picture is replaced by a preview of the page once it has loaded in the
+--- background.
+---
+--- @param opts {url:string, x:number, y:number, width:number|nil, height:number|nil, viewportWidth:integer|nil}
+--- @return lightuserdata ref reference to the created image element
+---
+--- Parameters:
+---   - url string: the web page ("https://" is added if there is no scheme)
+---   - x, y number: upper left corner, in page coordinates
+---   - width number: width of the box (default: 320)
+---   - height number: height of the box (default: width * 10 / 16)
+---   - viewportWidth integer: width of the page's layout viewport in CSS pixels (default: 1024)
+---
+--- Example: local ref = app.addWebBox{url="https://www.desmos.com/calculator", x=50, y=100, width=400}
+function app.addWebBox(opts) end
+
 --- Returns a list of lua table of the url links (from current selection / current layer / current page / all pages).
 --- When called with "page" to retrieve all elements on the current page, it also adds a field "layer" for the
 --- layer containing the element, and when called with "all" it additionally adds a field "page" containing its page

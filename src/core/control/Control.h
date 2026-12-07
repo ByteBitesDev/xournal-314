@@ -33,6 +33,7 @@
 #include "model/GeometryTool.h"                     // for GeometryTool
 #include "model/PageRef.h"                          // for PageRef
 #include "undo/UndoRedoHandler.h"                   // for UndoRedoHandler (ptr only)
+#include "util/Rectangle.h"                         // for Rectangle
 
 #include "ClipboardHandler.h"  // for ClipboardListener
 #include "ToolHandler.h"       // for ToolListener
@@ -73,6 +74,7 @@ class ActionDatabase;
 class NavigationHistory;
 class ShortcutManager;
 class XojPageView;
+class Image;
 
 class Control:
         public ToolListener,
@@ -214,6 +216,25 @@ public:
      */
     bool insertVideoFile(const fs::path& path, XojPageView* view = nullptr,
                          std::optional<std::pair<double, double>> center = std::nullopt);
+
+    /// Asks for a URL and places a web box on the current page
+    void insertWeb();
+    /**
+     * Places a web box (a picture of the page + its URL, shown live on Ctrl+click) on a page (undoable). Its picture
+     * is a placeholder until a preview of the page, loaded in the background, replaces it.
+     * @param viewportHeight Height of the page's layout viewport in CSS pixels (its width is Image::DEFAULT_WEB_WIDTH)
+     * @param view The page; nullptr = the current page
+     * @param center Center of the box in page coordinates; nullopt = center of the visible part of the page
+     */
+    bool insertWebUrl(const std::string& url, int viewportHeight = 640, XojPageView* view = nullptr,
+                      std::optional<std::pair<double, double>> center = std::nullopt);
+    /**
+     * Places a web box filling `rect` (page coordinates) on the selected layer of `page` (undoable) and starts loading
+     * its preview. The page's viewport is `viewportWidth` CSS pixels wide, its height follows the shape of `rect`.
+     * @return The box, or nullptr on failure
+     */
+    Image* addWebBox(const std::string& url, const PageRef& page, const xoj::util::Rectangle<double>& rect,
+                     int viewportWidth = 1024);
     ShortcutManager* getShortcutManager() const;
     void setFullscreen(bool enabled);
     void setShowSidebar(bool enabled);

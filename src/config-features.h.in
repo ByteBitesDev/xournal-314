@@ -22,6 +22,7 @@
 #cmakedefine ENABLE_AUDIO
 
 #cmakedefine ENABLE_VIDEO
+#cmakedefine ENABLE_WEBVIEW
 
 #cmakedefine01 ENABLE_FLOAT_FROM_CHARS
 

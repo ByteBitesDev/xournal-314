@@ -49,6 +49,8 @@ class TextEditor;
 class LinkHandler;
 class VerticalToolHandler;
 class VideoPlaybackHandler;
+class WebLiveHandler;
+class Image;
 class XournalView;
 class Element;
 class PositionInputData;
@@ -191,6 +193,15 @@ public:  // event handler
     /// Stops the video playing on this page, if any, and shows its poster again
     void stopVideo();
 
+    /// Shows a web box (Image with a linked URL) as a live web page in place (opens the browser if this build cannot)
+    void startWeb(const Image* host);
+    /// Ends the live web box of this page, if any. With `keepScreenshot`, its screenshot and URL are stored first
+    /// (asynchronously).
+    void stopWeb(bool keepScreenshot = true);
+    /// Removes the live web box right away (used by the handler once it is done)
+    void endWeb();
+    WebLiveHandler* getWebLive() const { return webLive.get(); }
+
     void setGridCoordinates(xoj::util::Point<int> pos);
     xoj::util::Point<int> getGridCoordinates() const;
 
@@ -227,6 +238,8 @@ private:
     };
     /// Topmost video poster (Image with a linked video) at page coordinates
     std::optional<VideoHit> findVideoAt(double x, double y) const;
+    /// Topmost web box (Image with a linked URL) at page coordinates
+    const Image* findWebAt(double x, double y) const;
 
     void drawLoadingPage(cairo_t* cr);
 
@@ -290,6 +303,9 @@ private:
 
     /// Video playing in place on this page
     std::unique_ptr<VideoPlaybackHandler> videoPlayback;
+
+    /// Web box shown live on this page
+    std::unique_ptr<WebLiveHandler> webLive;
 
     /**
      * For keeping old text changes to undo!

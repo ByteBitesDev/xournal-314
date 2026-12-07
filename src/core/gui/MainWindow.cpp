@@ -377,6 +377,38 @@ auto cancellable_cancel(GCancellable* cancel) -> bool {
     return false;
 }
 
+/// A dropped http(s) link (one line, no spaces)
+static bool isWebLink(const std::string& s) {
+    return (s.rfind("http://", 0) == 0 || s.rfind("https://", 0) == 0) &&
+           s.find_first_of(" \t\r\n") == std::string::npos;
+}
+
+/// Places web boxes for `urls` at the drop point (x, y) of `widget`, after the drag-and-drop signal handler
+static void dropWebLinks(MainWindow* win, GtkWidget* widget, gint x, gint y, std::vector<std::string> urls) {
+    size_t pageNo = npos;
+    std::optional<std::pair<double, double>> center;
+    int wx = 0, wy = 0;
+    XournalView* xournal = win->getXournal();
+    if (gtk_widget_translate_coordinates(widget, xournal->getWidget(), x, y, &wx, &wy)) {
+        if (XojPageView* view = xournal->getLayout()->getPageViewAt(wx, wy); view) {
+            const double zoom = xournal->getZoom();
+            const auto p = view->getPixelPosition();
+            center = std::make_pair((wx - p.x) / zoom, (wy - p.y) / zoom);
+            pageNo = win->getControl()->getDocument()->indexOf(view->getPage());
+        }
+    }
+    Util::execInUiThread([win, urls = std::move(urls), pageNo, center]() {
+        XojPageView* view = pageNo != npos ? win->getXournal()->getViewFor(pageNo) : nullptr;
+        auto c = view ? center : std::nullopt;
+        for (const auto& url: urls) {
+            if (win->getControl()->insertWebUrl(url, 640, view, c) && c) {
+                c->first += 24;  // Several links: cascade them
+                c->second += 24;
+            }
+        }
+    });
+}
+
 void MainWindow::dragDataRecived(GtkWidget* widget, GdkDragContext* dragContext, gint x, gint y, GtkSelectionData* data,
                                  guint info, guint time, MainWindow* win) {
     GtkWidget* source = gtk_drag_get_source_widget(dragContext);
@@ -387,6 +419,14 @@ void MainWindow::dragDataRecived(GtkWidget* widget, GdkDragContext* dragContext,
 
     guchar* text = gtk_selection_data_get_text(data);
     if (text) {
+        // A dropped web link becomes a web box at the drop point
+        std::string t = StringUtils::trim(reinterpret_cast<const char*>(text));
+        if (isWebLink(t)) {
+            g_free(text);
+            dropWebLinks(win, widget, x, y, {t});
+            gtk_drag_finish(dragContext, true, false, time);
+            return;
+        }
         win->control->clipboardPasteText(reinterpret_cast<const char*>(text));
 
         g_free(text);
@@ -404,6 +444,19 @@ void MainWindow::dragDataRecived(GtkWidget* widget, GdkDragContext* dragContext,
 
     gchar** uris = gtk_selection_data_get_uris(data);
     if (uris) {
+        std::vector<std::string> links;
+        for (int i = 0; uris[i] != nullptr; i++) {
+            if (isWebLink(uris[i])) {
+                links.emplace_back(uris[i]);
+            }
+        }
+        if (!links.empty()) {
+            dropWebLinks(win, widget, x, y, std::move(links));
+            g_strfreev(uris);
+            gtk_drag_finish(dragContext, true, false, time);
+            return;
+        }
+
         // Video files are placed as video posters at the drop point (GIFs stay images)
         auto videoPathOf = [](const char* uri) -> std::optional<fs::path> {
             xoj::util::GObjectSPtr<GFile> file(g_file_new_for_uri(uri), xoj::util::adopt);

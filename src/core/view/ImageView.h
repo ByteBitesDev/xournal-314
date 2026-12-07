@@ -31,6 +31,8 @@ public:
 
     /// Round "play" badge centered in the given rectangle (page coordinates)
     static void drawPlayBadge(cairo_t* cr, const xoj::util::Rectangle<double>& rect);
+    /// Small globe in the top right corner of a web box
+    static void drawWebBadge(cairo_t* cr, const xoj::util::Rectangle<double>& rect);
 
 private:
     const Image* image;

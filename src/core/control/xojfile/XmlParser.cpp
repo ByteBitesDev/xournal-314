@@ -505,6 +505,11 @@ void XmlParser::parseImageTag(const XmlParserHelper::AttributeMap& attributeMap)
     if (auto video = XmlParserHelper::getAttrib<fs::path>(xoj::xml_attrs::VIDEO_STR, attributeMap); video) {
         this->builder.setImageVideo(*video);
     }
+    if (auto web = XmlParserHelper::getAttrib<std::string>(xoj::xml_attrs::WEB_STR, attributeMap); web && !web->empty()) {
+        this->builder.setImageWeb(
+                std::move(*web), XmlParserHelper::getAttrib<int>(xoj::xml_attrs::WEB_WIDTH_STR, attributeMap),
+                XmlParserHelper::getAttrib<std::string>(xoj::xml_attrs::WEB_STATE_STR, attributeMap).value_or(""));
+    }
 }
 
 void XmlParser::parseImageText(std::string_view text) {

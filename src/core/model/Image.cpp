@@ -39,6 +39,9 @@ auto Image::clone() const -> ElementPtr {
     img->data = this->data;
     img->image = this->image;
     img->videoPath = this->videoPath;
+    img->webUrl = this->webUrl;
+    img->webWidth = this->webWidth;
+    img->webState = this->webState;
 
     return img;
 }
@@ -184,6 +187,9 @@ void Image::serialize(ObjectOutputStream& out) const {
 
     out.writeImage(this->data);
     out.writeString(this->videoPath ? std::string(char_cast(this->videoPath->u8string())) : std::string());
+    out.writeString(this->webUrl.value_or(std::string()));
+    out.writeInt(this->webWidth);
+    out.writeString(this->webState);
 
     out.endObject();
 }
@@ -197,6 +203,10 @@ void Image::readSerialized(ObjectInputStream& in) {
     this->data = in.readImage();
     std::string video = in.readString();
     this->videoPath = video.empty() ? std::nullopt : std::optional<fs::path>(fs::path(std::u8string(video.begin(), video.end())));
+    std::string web = in.readString();
+    this->webUrl = web.empty() ? std::nullopt : std::optional<std::string>(std::move(web));
+    this->webWidth = in.readInt();
+    this->webState = in.readString();
 
     in.endObject();
     this->calcSize();

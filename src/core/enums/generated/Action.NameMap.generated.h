@@ -123,4 +123,5 @@ constexpr const char* ACTION_NAMES[] = {  // Action to string conversion map
         "layer-goto-top",
         "layer-active",
         "position-highlighting",
-        "insert-video"};
+        "insert-video",
+        "insert-web"};

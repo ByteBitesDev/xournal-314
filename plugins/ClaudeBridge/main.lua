@@ -329,6 +329,19 @@ function handlers.add_image(p)
   end)
 end
 
+function handlers.add_web(p)
+  if not p.url then error("url is required", 0) end
+  return withPage(p.page, p.layer, function(page)
+    app.addWebBox({url = p.url, x = p.x or 0, y = p.y or 0, width = p.width, height = p.height,
+                   viewportWidth = p.viewportWidth})
+    local images = app.getImages("layer")
+    local im = images[#images]
+    return {id = "i" .. #images, page = page, layer = currentLayerOf(page), url = im and im.web,
+            bounds = im and {x = round(im.x), y = round(im.y), width = round(im.width), height = round(im.height)},
+            note = "The picture is a placeholder until the page has loaded in the background (a few seconds)."}
+  end)
+end
+
 function handlers.add_link(p)
   if not p.text or not p.url or not p.x or not p.y then error("text, url, x and y are required", 0) end
   return withPage(p.page, p.layer, function(page)

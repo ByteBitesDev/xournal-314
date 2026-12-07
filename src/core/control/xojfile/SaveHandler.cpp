@@ -253,6 +253,13 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
                 image->setAttrib(xoj::xml_attrs::VIDEO_STR,
                                  Util::normalizeAssetPath(*video, this->targetDir, this->pathStorageMode));
             }
+            if (const auto& web = i->getWebUrl(); web) {
+                image->setAttrib(xoj::xml_attrs::WEB_STR, *web);
+                image->setAttrib(xoj::xml_attrs::WEB_WIDTH_STR, i->getWebWidth());
+                if (!i->getWebState().empty()) {
+                    image->setAttrib(xoj::xml_attrs::WEB_STATE_STR, i->getWebState());
+                }
+            }
             if (isMatrixPositiveScaling(*i)) {
                 // Save as file version 4 for backward compatibility
                 Range r(i->getBoundingBox());

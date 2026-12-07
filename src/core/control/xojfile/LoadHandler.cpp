@@ -424,6 +424,15 @@ void LoadHandler::setImageVideo(const fs::path& filename) {
                                                        filename);
 }
 
+void LoadHandler::setImageWeb(std::string url, std::optional<int> viewportWidth, std::string state) {
+    xoj_assert(this->image);
+    this->image->setWebUrl(std::move(url));
+    this->image->setWebState(std::move(state));
+    if (viewportWidth && *viewportWidth > 0) {
+        this->image->setWebWidth(*viewportWidth);
+    }
+}
+
 void LoadHandler::finalizeImage() {
     xoj_assert(this->image);
 

@@ -180,6 +180,8 @@ enum class Action : size_t {
 
     // Fork: videos on pages
     INSERT_VIDEO,
+    // Fork: live web pages on pages
+    INSERT_WEB,
 
     // Keep this last value
     ENUMERATOR_COUNT

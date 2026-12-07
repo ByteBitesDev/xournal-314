@@ -585,6 +585,10 @@
      <attribute name="action">win.insert-video</attribute>
     </item>
     <item>
+     <attribute name="label" translatable="yes">_Web Page…</attribute>
+     <attribute name="action">win.insert-web</attribute>
+    </item>
+    <item>
      <attribute name="label" translatable="yes">_Default Tool</attribute>
      <attribute name="action">win.select-default-tool</attribute>
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;d</attribute>

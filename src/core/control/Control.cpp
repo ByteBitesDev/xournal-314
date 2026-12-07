@@ -79,6 +79,8 @@
 #include "model/Font.h"                                          // for XojFont
 #include "model/Image.h"                                         // for Image
 #include "control/video/VideoEngine.h"  // for available, extractFrame
+#include "control/web/WebPreview.h"
+#include "control/web/WebViewHost.h"    // for normalizeUrl, placeholderPng
 #include "control/tools/ImageHandler.h"  // for ImageHandler
 #include "model/Layer.h"                                         // for Layer
 #include "model/LineStyle.h"                                     // for Line...
@@ -687,6 +689,140 @@ bool Control::insertVideoFile(const fs::path& path, XojPageView* view, std::opti
     return true;
 }
 
+void Control::insertWeb() {
+    GtkWidget* dialog = gtk_dialog_new_with_buttons(
+            _("Insert Web Page"), getGtkWindow(), GtkDialogFlags(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT),
+            _("_Cancel"), GTK_RESPONSE_CANCEL, _("_Insert"), GTK_RESPONSE_OK, nullptr);
+    gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_OK);
+
+    GtkWidget* grid = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
+    gtk_container_set_border_width(GTK_CONTAINER(grid), 12);
+
+    GtkWidget* urlLabel = gtk_label_new_with_mnemonic(_("_Address:"));
+    gtk_widget_set_halign(urlLabel, GTK_ALIGN_END);
+    GtkWidget* entry = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "https://…");
+    gtk_entry_set_width_chars(GTK_ENTRY(entry), 44);
+    gtk_entry_set_activates_default(GTK_ENTRY(entry), true);
+    gtk_label_set_mnemonic_widget(GTK_LABEL(urlLabel), entry);
+
+    GtkWidget* shapeLabel = gtk_label_new_with_mnemonic(_("_Shape:"));
+    gtk_widget_set_halign(shapeLabel, GTK_ALIGN_END);
+    GtkWidget* shape = gtk_combo_box_text_new();
+    // Viewport heights for a 1024 px wide page
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(shape), "640", _("Wide (16:10)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(shape), "576", _("Video (16:9)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(shape), "768", _("Classic (4:3)"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(shape), "1024", _("Square"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(shape), "1365", _("Tall (3:4)"));
+    gtk_combo_box_set_active(GTK_COMBO_BOX(shape), 0);
+    gtk_label_set_mnemonic_widget(GTK_LABEL(shapeLabel), shape);
+
+    std::string help = _("Ctrl+click the box to use the page in place. Press Esc or click outside to leave it: a "
+                         "picture of the page is kept in the document.");
+    if (!xoj::web::available()) {
+        help += "\n\n";
+        help += FS(_F("Pages cannot be shown inside Xournal++ here ({1}): Ctrl+click opens them in your browser.") %
+                   xoj::web::unavailableReason());
+    }
+    GtkWidget* helpLabel = gtk_label_new(help.c_str());
+    gtk_label_set_line_wrap(GTK_LABEL(helpLabel), true);
+    gtk_label_set_max_width_chars(GTK_LABEL(helpLabel), 56);
+    gtk_label_set_xalign(GTK_LABEL(helpLabel), 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(helpLabel), "dim-label");
+
+    gtk_grid_attach(GTK_GRID(grid), urlLabel, 0, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), entry, 1, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), shapeLabel, 0, 1, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), shape, 1, 1, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), helpLabel, 0, 2, 2, 1);
+    gtk_container_add(GTK_CONTAINER(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), grid);
+
+    g_object_set_data(G_OBJECT(dialog), "url-entry", entry);
+    g_object_set_data(G_OBJECT(dialog), "shape-combo", shape);
+    g_signal_connect(dialog, "response", G_CALLBACK(+[](GtkDialog* dlg, int response, gpointer data) {
+                         auto* self = static_cast<Control*>(data);
+                         std::string url;
+                         int height = 640;
+                         if (response == GTK_RESPONSE_OK) {
+                             auto* e = GTK_ENTRY(g_object_get_data(G_OBJECT(dlg), "url-entry"));
+                             auto* c = GTK_COMBO_BOX(g_object_get_data(G_OBJECT(dlg), "shape-combo"));
+                             url = xoj::web::normalizeUrl(gtk_entry_get_text(e));
+                             if (const char* id = gtk_combo_box_get_active_id(c); id) {
+                                 height = std::max(100, std::atoi(id));
+                             }
+                         }
+                         gtk_widget_destroy(GTK_WIDGET(dlg));
+                         if (!url.empty()) {
+                             self->insertWebUrl(url, height);
+                         }
+                     }),
+                     this);
+    gtk_widget_show_all(dialog);
+}
+
+bool Control::insertWebUrl(const std::string& url, int viewportHeight, XojPageView* view,
+                           std::optional<std::pair<double, double>> center) {
+    if (!view && win) {
+        view = win->getXournal()->getViewFor(getCurrentPageNo());
+    }
+    PageRef page = view ? view->getPage() : getCurrentPage();
+    if (!page) {
+        return false;
+    }
+    const double w = Image::DEFAULT_WEB_WIDTH;
+    const double h = std::max(viewportHeight, 64);
+    // At most 60% of the page width, centered on `center` or in the visible part of the page
+    const double scale = std::min(1.0, 0.6 * page->getWidth() / w);
+    double cx = page->getWidth() / 2;
+    double cy = page->getHeight() / 3;
+    if (center) {
+        std::tie(cx, cy) = *center;
+    } else if (view) {
+        if (Range vis = view->getVisiblePart(); vis.isValid()) {
+            cx = (vis.minX + vis.maxX) / 2;
+            cy = (vis.minY + vis.maxY) / 2;
+        }
+    }
+    xoj::util::Rectangle<double> frameRect(cx - scale * w / 2, cy - scale * h / 2, scale * w, scale * h);
+    frameRect.x = std::clamp(frameRect.x, 0.0, std::max(0.0, page->getWidth() - frameRect.width));
+    frameRect.y = std::clamp(frameRect.y, 0.0, std::max(0.0, page->getHeight() - frameRect.height));
+    return addWebBox(url, page, frameRect) != nullptr;
+}
+
+Image* Control::addWebBox(const std::string& url, const PageRef& page, const xoj::util::Rectangle<double>& rect,
+                          int viewportWidth) {
+    if (!page || url.empty() || rect.width <= 0 || rect.height <= 0) {
+        return nullptr;
+    }
+    const int width = std::max(viewportWidth, 64);
+    const int height = std::clamp(static_cast<int>(std::lround(width * rect.height / rect.width)), 64, 4 * width);
+    auto img = std::make_unique<Image>();
+    img->setImage(xoj::web::placeholderPng(url, width, height));
+    if (auto err = img->renderBuffer(); err) {
+        XojMsgBox::showErrorToUser(getGtkWindow(), *err);
+        return nullptr;
+    }
+    img->setWebUrl(url);
+    img->setWebWidth(width);
+    ImageHandler::automaticScaling(*img, rect, page);
+
+    // Straight into the layer (not as a floating selection), so it can go live with a click
+    Layer* layer = page->getSelectedLayer();
+    Image* ptr = img.get();
+    doc->lock();
+    layer->addElement(std::move(img));
+    doc->unlock();
+    page->fireElementChanged(ptr);
+    undoRedo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, ptr));
+
+    // The placeholder is replaced by a picture of the page as soon as it has loaded in the background
+    xoj::web::updatePreview(this, page, ptr);
+    return ptr;
+}
+
 void Control::customizeToolbars() {
     xoj_assert(this->win != nullptr);
 
@@ -763,6 +899,14 @@ void Control::setShowToolbar(bool enabled) {
 void Control::setShowMenubar(bool enabled) {
     win->setMenubarVisible(enabled);
     actionDB->setActionState(Action::SHOW_MENUBAR, enabled);
+
+    if (settings->isMenubarVisible() != enabled &&
+        settings->getActiveViewMode() == PresetViewModeIds::VIEW_MODE_DEFAULT) {
+        settings->setMenubarVisible(enabled);
+        ViewMode viewMode = settings->getViewModes()[PresetViewModeIds::VIEW_MODE_DEFAULT];
+        viewMode.showMenubar = enabled;
+        settings->setViewMode(PresetViewModeIds::VIEW_MODE_DEFAULT, viewMode);
+    }
 }
 
 void Control::disableSidebarTmp(bool disabled) { this->sidebar->setTmpDisabled(disabled); }
@@ -2493,6 +2637,10 @@ auto Control::loadViewMode(ViewModeId mode) -> bool {
     this->win->setMenubarVisible(settings->isMenubarVisible());
     this->win->setToolbarVisible(settings->isToolbarVisible());
     this->win->setSidebarVisible(settings->isSidebarVisible());
+    // Keep the toggle actions in sync, otherwise e.g. F10 after leaving presentation mode does nothing the first time
+    actionDB->setActionState(Action::SHOW_MENUBAR, settings->isMenubarVisible());
+    actionDB->setActionState(Action::SHOW_TOOLBAR, settings->isToolbarVisible());
+    actionDB->setActionState(Action::SHOW_SIDEBAR, settings->isSidebarVisible());
     setFullscreen(settings->isFullscreen());
     return false;
 }

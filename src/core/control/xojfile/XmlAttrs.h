@@ -65,6 +65,9 @@ constexpr auto TOP_POS_STR = u8"top";        // also in teximage
 constexpr auto RIGHT_POS_STR = u8"right";    // also in teximage
 constexpr auto BOTTOM_POS_STR = u8"bottom";  // also in teximage
 constexpr auto VIDEO_STR = u8"video";          // fork extension: linked video, the image is its poster frame
+constexpr auto WEB_STR = u8"web";              // fork extension: linked web page, the image is its screenshot
+constexpr auto WEB_WIDTH_STR = u8"web-width";  // fork extension: CSS viewport width of the linked web page
+constexpr auto WEB_STATE_STR = u8"web-state";  // fork extension: what was done in the web page (JSON)
 
 // teximage
 constexpr auto TEXT_STR = u8"text";

@@ -182,6 +182,16 @@ else ()
     message(STATUS "Disable video support")
 endif ()
 
+option(ENABLE_WEBVIEW "Compile with live web boxes (Microsoft Edge WebView2, Windows only)" ON)
+if (ENABLE_WEBVIEW)
+    if (WIN32 AND EXISTS "${PROJECT_SOURCE_DIR}/thirdparty/webview2/include/WebView2.h")
+        message(STATUS "Enable live web boxes (WebView2)")
+    else ()
+        message(STATUS "WebView2 unavailable (Windows only, needs thirdparty/webview2): web boxes open in the browser")
+        set(ENABLE_WEBVIEW OFF)
+    endif ()
+endif ()
+
 option(ENABLE_QPDF "Compile with QPDF export support" ON)
 if (ENABLE_QPDF)
     find_package(qpdf)
@@ -297,6 +307,11 @@ target_compile_definitions(external_modules INTERFACE
 target_link_options(external_modules INTERFACE
         $<$<AND:$<NOT:$<PLATFORM_ID:Windows>>,$<OR:$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:GNU>>>:-rdynamic>
         )
+if (ENABLE_WEBVIEW)
+    # Only the header: WebView2Loader.dll is loaded at runtime, so MinGW never links an MSVC import library
+    target_include_directories(external_modules SYSTEM INTERFACE "${PROJECT_SOURCE_DIR}/thirdparty/webview2/include")
+    target_link_libraries(external_modules INTERFACE ole32)
+endif ()
 add_library(xoj::external_modules ALIAS external_modules)
 
 ## Additional features ##
@@ -407,6 +422,12 @@ install(DIRECTORY palettes
         DESTINATION "share/xournalpp"
         COMPONENT xournalpp
         )
+if (ENABLE_WEBVIEW)
+    install(FILES thirdparty/webview2/x64/WebView2Loader.dll
+            DESTINATION "bin"
+            COMPONENT xournalpp
+            )
+endif ()
 
 # Install desktop shortcuts for Linux
 if (${INSTALL_DESKTOP_FILES})

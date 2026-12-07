@@ -112,6 +112,7 @@ private:
     void setImageData(std::string data) override;
     void setImageAttachment(const fs::path& filename) override;
     void setImageVideo(const fs::path& filename) override;
+    void setImageWeb(std::string url, std::optional<int> viewportWidth, std::string state) override;
     void finalizeImage() override;
     void addTexImageLegacy(double left, double top, double right, double bottom, std::string text,
                            std::optional<xoj::util::Size<double>> size) override;

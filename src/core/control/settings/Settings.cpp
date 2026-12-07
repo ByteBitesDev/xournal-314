@@ -913,6 +913,10 @@ auto Settings::load() -> bool {
 
     xmlFreeDoc(doc);
 
+    // The menubar/toolbar/sidebar flags are saved with whatever view mode was active (e.g. presentation mode hides
+    // the menubar). Start from the default view mode, which is where user toggles are recorded.
+    loadViewMode(PresetViewModeIds::VIEW_MODE_DEFAULT);
+
     loadButtonConfig();
     loadDeviceClasses();
 

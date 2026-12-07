@@ -14,6 +14,7 @@
 #include <exception>  // for exception
 #include <limits>     // for numeric_limits
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <unordered_set>
 
@@ -36,6 +37,7 @@
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/ImageHandler.h"
+#include "control/web/WebViewHost.h"  // for normalizeUrl
 #include "control/zoom/ZoomControl.h"
 #include "enums/Action.enum.h"
 #include "gui/Layout.h"
@@ -1761,6 +1763,71 @@ static int applib_getTexts(lua_State* L) {
 
         lua_settable(L, -3);  // add text to elements
     }
+    return 1;
+}
+
+/**
+ * Adds a web box (a live web page, shown as a picture of it until it is Ctrl+clicked) to the current layer of the
+ * current page (undoable). Its placeholder picture is replaced by a preview of the page once it has loaded in the
+ * background. Windows builds with WebView2 only show pages live; elsewhere Ctrl+click opens the browser.
+ *
+ * @param opts {url:string, x:number, y:number, width:number|nil, height:number|nil, viewportWidth:integer|nil}
+ * @return lightuserdata reference to the created image element
+ *
+ * Parameters:
+ *   - url string: the web page ("https://" is added if there is no scheme)
+ *   - x, y number: upper left corner, in page coordinates
+ *   - width number: width of the box (default: 320)
+ *   - height number: height of the box (default: width * 10 / 16)
+ *   - viewportWidth integer: width of the page's layout viewport in CSS pixels (default: 1024); the viewport height
+ *     follows the shape of the box
+ *
+ * Example: local ref = app.addWebBox{url="https://www.desmos.com/calculator", x=50, y=100, width=400}
+ */
+static int applib_addWebBox(lua_State* L) {
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+    Control* control = plugin->getControl();
+    PageRef const& page = control->getCurrentPage();
+    if (!page) {
+        return luaL_error(L, "No current page");
+    }
+    lua_settop(L, 1);
+    luaL_checktype(L, 1, LUA_TTABLE);
+
+    lua_getfield(L, 1, "url");
+    const char* rawUrl = luaL_checkstring(L, -1);
+    const std::string url = xoj::web::normalizeUrl(rawUrl);
+    lua_pop(L, 1);
+    if (url.empty()) {
+        return luaL_error(L, "'url' is empty");
+    }
+    auto number = [L](const char* key, std::optional<double> def) -> double {
+        lua_getfield(L, 1, key);
+        double v = 0;
+        if (lua_isnil(L, -1)) {
+            if (!def) {
+                luaL_error(L, "Missing '%s'", key);
+            }
+            v = *def;
+        } else {
+            v = luaL_checknumber(L, -1);
+        }
+        lua_pop(L, 1);
+        return v;
+    };
+    const double x = number("x", std::nullopt);
+    const double y = number("y", std::nullopt);
+    const double width = number("width", 320.0);
+    const double height = number("height", width * 10.0 / 16.0);
+    const int viewportWidth = static_cast<int>(number("viewportWidth", Image::DEFAULT_WEB_WIDTH));
+    if (width <= 0 || height <= 0) {
+        return luaL_error(L, "'width' and 'height' must be positive");
+    }
+    Image* img = control->addWebBox(url, page, xoj::util::Rectangle<double>(x, y, width, height), viewportWidth);
+    if (!img) {
+        return luaL_error(L, "The web box could not be created");
+    }
+    lua_pushlightuserdata(L, img);
     return 1;
 }
 
@@ -3761,6 +3828,11 @@ static int applib_getImages(lua_State* L) {
         lua_pushinteger(L, round_cast<int>(imageSize.height));
         lua_setfield(L, -2, "imageHeight");
 
+        if (const auto& web = im->getWebUrl(); web) {
+            lua_pushstring(L, web->c_str());
+            lua_setfield(L, -2, "web");  // web box: the linked page
+        }
+
         lua_pushlightuserdata(L, const_cast<void*>(static_cast<const void*>(im)));
         lua_setfield(L, -2, "ref");
 
@@ -4289,6 +4361,7 @@ static const luaL_Reg applib[] = {
         {"addImages", applib_addImages},
         {"addTexts", applib_addTexts},
         {"addLinks", applib_addLinks},
+        {"addWebBox", applib_addWebBox},
         {"addToSelection", applib_addToSelection},
         {"clearSelection", applib_clearSelection},
         {"getFilePath", applib_getFilePath},  // Todo(gtk4) remove this deprecated function

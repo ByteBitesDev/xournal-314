@@ -80,6 +80,20 @@ public:
     inline bool hasVideo() const { return videoPath.has_value(); }
     void setVideoPath(std::optional<fs::path> path) { videoPath = std::move(path); }
 
+    /// Linked web page: the image is a screenshot of it, made live in place on activation (fork extension, saved as
+    /// `web="..."` and `web-width="..."`)
+    inline const std::optional<std::string>& getWebUrl() const { return webUrl; }
+    inline bool hasWeb() const { return webUrl.has_value(); }
+    void setWebUrl(std::optional<std::string> url) { webUrl = std::move(url); }
+    /// Width of the web page's layout viewport, in CSS pixels: the live page is zoomed so it fills the box
+    inline int getWebWidth() const { return webWidth; }
+    void setWebWidth(int w) { webWidth = w; }
+    static constexpr int DEFAULT_WEB_WIDTH = 1024;
+    /// What was done in the web page (JSON: scroll position, form fields, media time, Desmos graph...), restored when
+    /// it is shown live again. Empty = none. Saved as `web-state="..."`.
+    inline const std::string& getWebState() const { return webState; }
+    void setWebState(std::string state) { webState = std::move(state); }
+
 public:
     // Serialize interface
     void serialize(ObjectOutputStream& out) const override;
@@ -99,4 +113,9 @@ private:
 
     /// Absolute path of the linked video, if this image is a video poster
     std::optional<fs::path> videoPath;
+
+    /// URL of the linked web page, if this image is a web box
+    std::optional<std::string> webUrl;
+    int webWidth = DEFAULT_WEB_WIDTH;
+    std::string webState;
 };
